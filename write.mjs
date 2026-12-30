@@ -75,7 +75,7 @@ export function loader({batch, at, commit, visibility, join: may}) {
       }
       for (const r of recs) for (const e of r.edges) {
         if (e.from === e.to) continue;
-        for (const end of [e.from, e.to]) { const a = /^parcel:\d{3}-\d{3}-\d{3}$/.test(end) && !find(end) && apn(end); if (a) { const p = finishNode({id: end, kind: 'parcel', type: 'parcel', apn: a, name: a, src: e.src, by: e.by, batch, at, visibility}); count.nodes++; put(p, hide); dirty.get(end).fresh = true; known.set(end, {id: end, kind: 'parcel', name: a, held: hide, data: p}); } }
+        for (const end of [e.from, e.to]) { const a = !find(end) && (/^parcel:\d{3}-\d{3}-\d{3}$/.test(end) ? {kind: 'parcel', type: 'parcel', apn: apn(end), name: apn(end)} : /^https?:\/\/\S+$/.test(end) && {kind: 'record', type: 'document', name: end, url: end}); if (a) { const p = finishNode({id: end, ...a, src: e.src, by: e.by, batch, at, visibility}); count.nodes++; put(p, hide); dirty.get(end).fresh = true; known.set(end, {id: end, kind: a.kind, name: a.name, held: hide, data: p}); } }
         const f = find(e.from), t = find(e.to);
         if (!f || !t) { notes.push('link target not found: ' + (f ? e.to : e.from)); continue; }
         const k = edgeKey(e.from, e.relation, e.to), hidden = f.held || t.held || hide && e.visibility !== 'public';
