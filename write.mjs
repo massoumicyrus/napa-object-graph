@@ -22,6 +22,20 @@ function fill(old, n, batch) {
   return add;
 }
 
+// A joined record's name is never lost: it replaces a name made up from body, date and item, and is otherwise one more name to search by. True when the main record was renamed.
+const made = /^(.{5,80}, \d{4}-\d\d-\d\d, item |Napa public body, )/;
+export function takeName(main, twin) {
+  if (!twin.name || twin.name === twin.id || twin.name === main.name) return false;
+  const better = made.test(main.name) && !made.test(twin.name); main.names = [...new Set([...(main.names || []), better ? main.name : twin.name])];
+  if (better) main.name = twin.name; return better;
+}
+// The links that were already there print the new names of the records in `list`; `gone` holds links about to be removed.
+export async function renameLinks(list, writer, gone = new Map()) {
+  let n = 0; for (let i = 0; i < list.length; i += 30) { const part = new Map(list.slice(i, i + 30).map(m => [m.id, m.name.slice(0, 160)]));
+    await Promise.all([false, true].flatMap(h => [['from', 'fn'], ['to', 'tn']].map(async ([end, shown]) => { for (const d of (await col('edges', h).where(end, 'in', [...part.keys()]).get()).docs) if (!gone.has(d.ref.path) && d.get(shown) !== part.get(d.get(end))) { n++; writer.update(d.ref, {[shown]: part.get(d.get(end))}).catch(() => {}); } }))); }
+  return n;
+}
+
 export function loader({batch, at, commit, visibility, join: may}) {
   const hide = visibility === 'private';
   const known = new Map(); // id -> {id, kind, name, held, data} or null; ids are resolved through explicit aliases only
@@ -100,7 +114,8 @@ export function loader({batch, at, commit, visibility, join: may}) {
   // New copies are written before old ones are removed, so a run that stops halfway can be repeated.
   async function joinTwins(joins) {
     const twins = (await db.getAll(...joins.map(a => col('nodes').doc(key(a.alias))))).map(d => d.data()), ids = [...new Set(joins.map(a => real(a.alias)))];
-    const mains = new Map((await db.getAll(...ids.map(i => col('nodes').doc(key(i))))).map(d => [d.data().id, d.data()])), old = new Map(), moved = new Map(), between = {};
+    const mains = new Map((await db.getAll(...ids.map(i => col('nodes').doc(key(i))))).map(d => [d.data().id, d.data()])), old = new Map(), moved = new Map(), between = {}, renamed = new Set();
+    joins.forEach((a, i) => { const m = mains.get(real(a.alias)); if (m && twins[i] && takeName(m, twins[i])) renamed.add(m.id); });
     for (let i = 0; i < joins.length; i += 30) for (const s of await Promise.all([false, true].flatMap(h => ['from', 'to'].map(end => col('edges', h).where(end, 'in', joins.slice(i, i + 30).map(a => a.alias)).get())))) for (const d of s.docs) old.set(d.ref.path, d);
     for (const d of old.values()) {
       const e = d.data(), from = real(e.from), to = real(e.to); if (from === to) { (between[from] ||= []).push(e); continue; }
@@ -114,7 +129,7 @@ export function loader({batch, at, commit, visibility, join: may}) {
       quiet(writer.set(db.collection('joined').doc(key(a.alias)), {...twin, joined_to: id, ...(between[id] && {links: between[id]})}));
       mains.set(id, finishNode({...main, ...fill(main, twin, batch), at, joined: [...(main.joined || []), ...(twin.joined || []), {id: a.alias, basis: a.basis, src: a.src, by: a.by}].filter((x, n, all) => all.findIndex(y => y.id === x.id) === n)}));
     });
-    await writer.flush();
+    await writer.flush(); await renameLinks([...renamed].map(i => mains.get(i)), writer, old); await writer.flush();
     joins.forEach(a => quiet(writer.set(col('aliases').doc(key(a.alias)), {...a, id: real(a.alias)}))); for (const m of mains.values()) if (!known.get(m.id)?.to) quiet(writer.set(col('nodes').doc(key(m.id)), m));
     await writer.flush();
     joins.forEach(a => quiet(writer.delete(col('nodes').doc(key(a.alias))))); for (const d of old.values()) quiet(writer.delete(d.ref));
