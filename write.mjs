@@ -154,14 +154,18 @@ function byLink(sheet) {
     }};
 }
 async function takeIn(source) {
-  const named = await source.tabs(), out = {};
-  for (const tab of Object.keys(schema.tabs).filter(t => named.includes(t))) {
-    const cursor = db.collection('intake').doc(tab), from = (await cursor.get()).data()?.next || 2, found = await source.rows(tab, from);
-    if (!found.length) { out[tab] = {next_row: from, loaded: 0}; continue; }
-    const at = new Date().toISOString(), batch = `sheet-${tab}-${at.replace(/\D/g, '')}`, l = loader({batch, at, commit: true, visibility: 'public'}), next = found.at(-1)[0] + 1; l.count.rows = found.length;
+  const named = await source.tabs(), out = {}; let any = 0;
+  for (const tab of Object.keys(schema.tabs).filter(t => named.includes(t))) for (let more = true; more;) { // one tab to its end before the next, so links find what they name
+    const cursor = db.collection('intake').doc(tab), {next: from = 2, waiting = '[]'} = (await cursor.get()).data() || {}, rows = await source.rows(tab, from), sum = out[tab] ||= {next_row: from, loaded: 0, already_there: 0, waiting: 0, rejected: []};
+    any += rows.length; more = rows.length > 1900;
+    const found = [...(any ? JSON.parse(waiting) : []), ...rows]; // a row that names a record not handed in yet is tried again when new rows arrive
+    if (!found.length) break;
+    const at = new Date().toISOString(), batch = `sheet-${tab}-${at.replace(/\D/g, '')}`, l = loader({batch, at, commit: true, visibility: 'public'}), next = rows.length ? rows.at(-1)[0] + 1 : from; l.count.rows = found.length;
     const results = await l.flush(found.map(([row, r]) => { const x = rowToRecords(tab, r, {author: r.author || 'unnamed', session: r.session, batch, at, row, visibility: 'public'}); return {row, recs: x.reject ? [] : [x], reject: x.reject}; }));
     const rejected = results.filter(x => x.status === 'rejected').map(({row, reason}) => ({row, reason})), report = await l.finish({by: 'sheet/' + tab, rejected: rejected.slice(0, 200)});
-    await cursor.set({next, at}); out[tab] = {next_row: next, loaded: report.accepted, already_there: report.already, rejected, more: found.length > 1900};
+    const late = new Set(results.filter(x => / not found/.test(x.reason)).map(x => x.row)), again = found.filter(([row]) => late.has(row)).slice(-600);
+    await cursor.set({next, at, waiting: JSON.stringify(again)});
+    Object.assign(sum, {next_row: next, loaded: sum.loaded + report.accepted, already_there: sum.already_there + report.already, waiting: again.length, rejected: [...sum.rejected.filter(x => !found.some(([row]) => row === x.row)), ...rejected]});
   }
   return out;
 }
