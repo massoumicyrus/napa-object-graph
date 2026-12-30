@@ -9,7 +9,7 @@ import {createInterface} from 'node:readline';
 import {basename, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {parseArgs} from 'node:util';
-import {finishNode, rowToRecords} from './lib.mjs';
+import {csv, finishNode, rowToRecords} from './lib.mjs';
 import {loader} from './write.mjs';
 
 const {values: o, positionals: [file]} = parseArgs({allowPositionals: true, options: {tab: {type: 'string'}, map: {type: 'string'}, commit: {type: 'boolean'}, public: {type: 'boolean'}, limit: {type: 'string'}, batch: {type: 'string'}, author: {type: 'string'}, session: {type: 'string'}}});
@@ -19,23 +19,13 @@ const batch = o.batch || `${map?.name || o.tab || basename(file).replace(/\W.*$/
 const ctx = {author: o.author || map?.author, session: o.session || map?.session, batch, at, visibility: o.public ? 'public' : 'private'};
 
 const read = path => path.endsWith('.gz') ? createReadStream(path).pipe(createGunzip()).setEncoding('utf8') : createReadStream(path, 'utf8');
-async function* csv(path) {
-  let head, row = [], cell = '', quoted = false, was = false;
-  for await (const chunk of read(path)) for (const c of chunk) {
-    if (quoted) { if (c === '"') { quoted = false; was = true; } else cell += c; continue; }
-    if (c === '"') { if (was) cell += '"'; quoted = true; was = false; continue; }
-    was = false;
-    if (c === ',') { row.push(cell); cell = ''; } else if (c === '\n') { row.push(cell.replace(/\r$/, '')); cell = ''; if (!head) head = row; else yield Object.fromEntries(head.map((h, i) => [h, row[i] ?? '']).filter(([h]) => h)); row = []; } else cell += c;
-  }
-  if (cell || row.length) { row.push(cell); yield Object.fromEntries(head.map((h, i) => [h, row[i] ?? '']).filter(([h]) => h)); }
-}
 async function* jsonl(path) { for await (const l of createInterface({input: read(path)})) if (l) yield JSON.parse(l); }
 
 const out = createWriteStream(file.replace(/\.(csv|jsonl)(\.gz)?$/, '') + '.result.csv'), q = s => /[",\n]/.test(s = String(s ?? '')) ? '"' + s.replace(/"/g, '""') + '"' : s;
 out.write('row,status,graph_id,reason\n');
 const load = loader({batch, at, commit: o.commit, visibility: ctx.visibility}), count = load.count, save = async rows => { for (const r of await load.flush(rows)) out.write([r.row, r.status, r.graph_id, r.reason].map(q).join(',') + '\n'); };
 let page = [];
-for await (const raw of (/\.jsonl(\.gz)?$/.test(file) ? jsonl : csv)(file)) {
+for await (const raw of (/\.jsonl(\.gz)?$/.test(file) ? jsonl(file) : csv(read(file)))) {
   const row = ++count.rows + 1; ctx.row = row;
   if (!Object.values(raw).some(v => v !== '' && v != null)) continue;
   if (raw.nodes) page.push({row, recs: [{nodes: raw.nodes.map(n => finishNode({...n, batch, at})), edges: raw.edges.map(e => ({...e, batch, at})), aliases: raw.aliases.map(a => ({...a, batch, at}))}]});

@@ -54,7 +54,7 @@ export async function degree(id, held, kind) { return (await Promise.all(sides(h
 export async function search(q, {kind, limit = 30, held} = {}) {
   const w = words(q, 8).sort((a, b) => b.length - a.length); if (!w.length) return {query: q, results: []};
   const name = nameKey(q), order = {person: 6, organization: 6, parcel: 5, request: 4, complaint: 4, event: 3, record: 2, fact: 1};
-  const list = await both(held, async h => (await Promise.all([rows(slim(col('nodes', h).where('names', 'array-contains', name)).limit(60)), rows(slim(col('nodes', h).where('nw', 'array-contains', w[0])).limit(300)), rows(slim(col('nodes', h).where('tw', 'array-contains', w[0])).limit(150))])).flat());
+  const list = await both(held, async h => (await Promise.all([rows(slim(col('nodes', h).where('names', 'array-contains', name).where('kind', 'in', ['person', 'organization'])).limit(60)), rows(slim(col('nodes', h).where('names', 'array-contains', name)).limit(60)), rows(slim(col('nodes', h).where('nw', 'array-contains', w[0])).limit(300)), rows(slim(col('nodes', h).where('tw', 'array-contains', w[0])).limit(150))])).flat());
   const score = n => { const a = new Set(n.nw), t = new Set(n.tw); let s = order[n.kind] || 0; for (const x of w) s += a.has(x) ? 10 : t.has(x) ? 3 : -100; if (nameKey(n.name) === name) s += 40; else if (n.names?.includes(name)) s += 25; return s; };
   const top = list.map(n => ({n, s: score(n)})).filter(x => x.s > 0 && (!kind || x.n.kind === kind)).sort((a, b) => b.s - a.s).slice(0, limit);
   await Promise.all(top.slice(0, 8).map(async x => { x.links = await degree(x.n.id, held); x.s += Math.min(x.links, 60) / 2; }));

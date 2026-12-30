@@ -4,7 +4,7 @@ import {createHash, timingSafeEqual} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import * as g from './graph.mjs';
 import {schema} from './lib.mjs';
-import {addRows} from './write.mjs';
+import {addRows, intake} from './write.mjs';
 
 const num = (v, d, max) => Math.max(1, Math.min(max, Number(v) || d)), list = v => v ? v.split(',') : undefined;
 const need = (a, k) => { if (!a[k]) throw Object.assign(new Error('missing ' + k), {status: 400}); return a[k]; };
@@ -42,7 +42,7 @@ export const server = http.createServer(async (req, res) => {
   const send = (status, body, type = 'application/json', age = 0) => { res.writeHead(status, {'content-type': type, 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'x-content-type-options': 'nosniff', 'cache-control': age && !held ? `public, max-age=${age}, s-maxage=${age}, stale-while-revalidate=600` : 'no-store', ...(status === 429 && {'retry-after': '30'})}); res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
   try {
     if (req.method === 'OPTIONS') return send(204, '');
-    const who = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',').pop().trim(), n = (visitors.get(who) || 0) + (/radius|associates|path$/.test(url.pathname) ? 10 : 1); visitors.set(who, n);
+    const who = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',').pop().trim(), n = (visitors.get(who) || 0) + (/radius|associates|path$|intake/.test(url.pathname) ? 10 : 1); visitors.set(who, n);
     if (!held && n > 600) return send(429, {error: 'Too many requests in a minute from one address: 600 lookups, or 60 radius, associates or path searches. Try again in 30 seconds.'});
     if (url.pathname === '/health') return send(200, {ok: true});
     if (url.pathname === '/speed') return send(200, Object.fromEntries(Object.entries(speed).map(([k, s]) => { const m = [...s.ms].sort((a, b) => a - b); return [k, {calls: s.calls, median_ms: m[m.length >> 1], slowest_5_percent_ms: m[Math.floor(m.length * .95)]}]; })));
@@ -54,8 +54,10 @@ export const server = http.createServer(async (req, res) => {
       if (method === 'tools/call' && tools[params.name]) try { return reply({content: [{type: 'text', text: await run(params.name, Object.fromEntries(Object.entries(params.arguments || {}).map(([k, v]) => [k, String(v)])), held)}]}); } catch (e) { return reply({isError: true, content: [{type: 'text', text: e.message}]}); }
       return id === undefined ? send(202, '') : send(200, {jsonrpc: '2.0', id, error: {code: -32601, message: 'unknown method'}});
     }
+    if (url.pathname === '/mcp') return send(405, {error: 'Send a POST'});
     const [, name, id] = url.pathname.match(/^\/api\/graph\/(\w+)(?:\/(.+))?$/) || [];
     if (name === 'rows' && req.method === 'POST') return held ? send(200, await addRows(await read(req, 20e6))) : send(401, {error: 'Adding rows needs a key in the x-graph-key header.'});
+    if (name === 'intake') return send(200, await intake());
     if (id) args.id = decodeURIComponent(id);
     const tool = name === 'objects' ? 'object' : name;
     if (!tools[tool] || req.method !== 'GET') return send(404, {error: 'Unknown address', addresses: Object.entries(tools).map(([k, [d, p]]) => ({get: '/api/graph/' + k, about: d, query: p}))});

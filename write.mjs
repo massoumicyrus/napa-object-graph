@@ -3,7 +3,7 @@
 // a differing value is kept in `conflicts`. Links whose two ends do not exist are refused with a reason.
 // A load that awaits review writes to held_nodes and held_edges only; the public never reads those until release.mjs moves them.
 import {db, col} from './db.mjs';
-import {key, edgeKey, finishNode, rowToRecords, apn} from './lib.mjs';
+import {key, edgeKey, finishNode, rowToRecords, apn, csv, schema} from './lib.mjs';
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const own = new Set(['src', 'locator', 'quote', 'date', 'evidence', 'by', 'batch', 'sheet_row', 'at', 'visibility', 'nw', 'tw', 'names', 'geohash', 'kind', 'type', 'id', 'conflicts', 'name']);
@@ -103,4 +103,22 @@ export async function addRows({tab, author, session, rows}) {
   l.count.rows = rows.length;
   const results = await l.flush(rows.map((r, i) => { const x = rowToRecords(r.record_type || tab, r, {author, session, batch, at, row: i + 1, visibility: 'private'}); return {row: i + 1, recs: x.reject ? [] : [x], reject: x.reject}; }));
   return {report: await l.finish({by: author + '/' + session, rejected: results.filter(x => x.status === 'rejected').slice(0, 100)}), results};
+}
+// The agents write rows in one shared Google Sheet, one tab for each record type. Each call loads what was added since the last one.
+let running;
+export const intake = () => running ||= takeSheet(process.env.INTAKE_SHEET).finally(() => running = null);
+async function takeSheet(sheet) {
+  const get = async p => { const r = await fetch(`https://docs.google.com/spreadsheets/d/${sheet}/${p}`); if (!r.ok) throw new Error(`Google Sheets answered ${r.status} for ${p}`); return r.text(); };
+  const tabs = [...(await get('htmlview')).matchAll(/name: "([a-z]+)".*?gid=(\d+)/g)].filter(([, t]) => schema.tabs[t]), order = Object.keys(schema.tabs), out = {};
+  for (const [, tab, gid] of tabs.sort((a, b) => order.indexOf(a[1]) - order.indexOf(b[1]))) {
+    const cursor = db.collection('intake').doc(tab), from = (await cursor.get()).data()?.next || 2, slice = r => get(`export?format=csv&gid=${gid}&range=${r}`);
+    const [head, body] = await Promise.all([slice('1:1'), slice(`${from - 1}:${from + 1999}`)]), found = [];
+    let row = from - 1; for await (const r of csv([head.trimEnd() + '\n' + body])) { if (row >= from && Object.values(r).some(Boolean)) found.push([row, r]); row++; } // the row before is read too: Google answers a range that starts past the end with the whole sheet
+    if (!found.length) { out[tab] = {next_row: from, loaded: 0}; continue; }
+    const at = new Date().toISOString(), batch = `sheet-${tab}-${at.replace(/\D/g, '')}`, l = loader({batch, at, commit: true, visibility: 'public'}), next = found.at(-1)[0] + 1; l.count.rows = found.length;
+    const results = await l.flush(found.map(([row, r]) => { const x = rowToRecords(tab, r, {author: r.author || 'unnamed', session: r.session, batch, at, row, visibility: 'public'}); return {row, recs: x.reject ? [] : [x], reject: x.reject}; }));
+    const rejected = results.filter(x => x.status === 'rejected').map(({row, reason}) => ({row, reason})), report = await l.finish({by: 'sheet/' + tab, rejected: rejected.slice(0, 200)});
+    await cursor.set({next, at}); out[tab] = {next_row: next, loaded: report.accepted, already_there: report.already, rejected, more: found.length > 1900};
+  }
+  return out;
 }

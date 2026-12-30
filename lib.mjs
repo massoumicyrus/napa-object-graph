@@ -1,4 +1,4 @@
-// Shared rules: ids, kinds, search words, map position, masking, row -> records. No other file defines a rule.
+// Shared rules: ids, kinds, search words, map position, row -> records. No other file defines a rule.
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 export const schema = JSON.parse(readFileSync(new URL('./schema.json', import.meta.url)));
@@ -41,16 +41,12 @@ export function metres(a, b, c, d) {
   const r = Math.PI / 180, x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2;
   return 12742000 * Math.asin(Math.sqrt(x));
 }
-// Phone numbers never enter the graph. The quote's id is computed before masking, so the id still matches the source.
-export const mask = s => typeof s === 'string' ? s.replace(/(?<![\d-])(?:\+?1[\s.-]?)?(?:\(\d{3}\)\s?|\d{3}[\s.-])\d{3}[\s.-]\d{4}(?![\d-])/g, '[phone removed]')
-  .replace(/https:\/\/mail\.google\.com\/\S*?([0-9a-f]{16})\b/g, 'gmail:$1').replace(/(?<![\w.+-])[\w.+-]{1,64}@(?![\w.-]+\.(?:gov|org|us|edu)\b)[\w-]+(?:\.[\w-]+)+/g, '[email removed]') : s;
 export const apn = s => { const d = String(s || '').replace(/\D/g, ''); return /^\d{9}(000)?$/.test(d) ? `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6, 9)}` : null; };
 const iso = s => { const t = String(s || '').trim(); if (/^\d{4}(-\d\d(-\d\d)?)?/.test(t)) return t.slice(0, 10); const m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` : t || undefined; };
 const clean = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== ''));
 
 export function finishNode(n) {
   n = clean(n); n.kind ||= kind(n.type); n.type ||= n.kind; n.visibility ||= 'public';
-  for (const f of Object.keys(n)) if (!['id', 'kind', 'type', 'apn', 'batch', 'at', 'geohash'].includes(f)) n[f] = mask(n[f]);
   n.name = String((n.name !== n.id && n.name) || n.title || n.subject || n.text || n.id).slice(0, 300);
   for (const f of ['lat', 'lon', 'acres']) if (typeof n[f] === 'string') n[f] = Number(n[f].replace(/,/g, ''));
   n.names = [...new Set([...(n.names || []), ...(n.kind === 'person' || n.kind === 'organization' ? [n.name] : [])].map(nameKey).filter(Boolean))].slice(0, 40);
@@ -70,10 +66,10 @@ export function rowToRecords(tab, row, ctx = {}) {
   for (const c of spec.required) if (r[c] === undefined) return {reject: 'missing ' + c};
   if (spec.anchor && !spec.anchor.some(c => r[c] !== undefined)) return {reject: 'needs one of: ' + spec.anchor.join(', ')};
   const by = [r.author || ctx.author, r.session || ctx.session].filter(Boolean).join('/') || 'unknown';
-  const stamp = {src: mask(String(r.source)), locator: r.locator, quote: r.quote && String(r.quote), date: iso(r.date), evidence: r.evidence || 'documented', by, batch: ctx.batch, sheet_row: ctx.row, at: ctx.at};
+  const stamp = {src: String(r.source), locator: r.locator, quote: r.quote && String(r.quote), date: iso(r.date), evidence: r.evidence || 'documented', by, batch: ctx.batch, sheet_row: ctx.row, at: ctx.at};
   if (tab === 'alias') return {id: r.alias_id, aliases: [{alias: r.alias_id, id: r.canonical_id, basis: r.basis, ...clean(stamp)}], nodes: [], edges: []};
   const edges = [], link = (from, relation, to, extra) => edges.push(clean({from, relation, to, ...stamp, quote: undefined, ...extra}));
-  if (tab === 'edge') { link(r.from, slug(r.relation).replace(/-/g, '_'), r.to, {amount: r.amount === undefined ? undefined : Number(String(r.amount).replace(/[$,]/g, '')), note: mask(r.note), quote: mask(r.quote)}); return {id: 'edge:' + edgeKey(r.from, edges[0].relation, r.to), nodes: [], edges, aliases: []}; }
+  if (tab === 'edge') { link(r.from, slug(r.relation).replace(/-/g, '_'), r.to, {amount: r.amount === undefined ? undefined : Number(String(r.amount).replace(/[$,]/g, '')), note: r.note, quote: r.quote}); return {id: 'edge:' + edgeKey(r.from, edges[0].relation, r.to), nodes: [], edges, aliases: []}; }
   const {id: given, source, locator, quote, date, evidence, links, author, session, about, names, organization_id, status, graph_id, reason, visibility, ...rest} = r;
   const n = {...stamp, visibility: visibility || ctx.visibility, names: names && String(names).split(/\s*;\s*/), kind: tab, type: tab};
   let id = given;
@@ -87,4 +83,15 @@ export function rowToRecords(tab, row, ctx = {}) {
   else if (tab === 'fact') { if (!quote && (r.type || 'fact') === 'fact') return {reject: 'missing quote'}; id ||= 'fact:' + sha(source + (quote || r.text)).slice(0, 16); Object.assign(n, rest); for (const a of splitLinks(about)) link(id, 'about', a.to); }
   for (const l of splitLinks(links)) link(id, l.relation, l.to);
   return {id, nodes: [finishNode({id, ...n})], edges, aliases: []};
+}
+// Rows of a CSV that arrives in pieces, as objects under the names in its first line.
+export async function* csv(pieces) {
+  let head, row = [], cell = '', quoted = false, was = false;
+  for await (const piece of pieces) for (const c of piece) {
+    if (quoted) { if (c === '"') { quoted = false; was = true; } else cell += c; continue; }
+    if (c === '"') { if (was) cell += '"'; quoted = true; was = false; continue; }
+    was = false;
+    if (c === ',') { row.push(cell); cell = ''; } else if (c === '\n') { row.push(cell.replace(/\r$/, '')); cell = ''; if (!head) head = row; else yield Object.fromEntries(head.map((h, i) => [h, row[i] ?? '']).filter(([h]) => h)); row = []; } else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); yield Object.fromEntries(head.map((h, i) => [h, row[i] ?? '']).filter(([h]) => h)); }
 }

@@ -40,10 +40,9 @@ An AI assistant can use the same questions as tools. Add this address as an MCP 
 - `evidence` is one of: documented, estimated, verified_absent, contradicted, unresolved.
 - `conflicts` lists every place where another source gives a different value. Both values are kept.
 - `same_name` lists other records filed under exactly the same name. They are not confirmed to be the same person or body. Records are joined only when a document or an official number proves it.
-- `by` names the worker, usually an AI, that added the record. An AI can be wrong. Check the source before you rely on a record.
-- A link says what a document says. It is not a finding that anyone broke the law.
+- `by` names the worker, usually an AI, that added the record.
 
-New records wait for review before they are public. `awaiting_review` in `/api/graph/totals` is how many are waiting.
+The agents hand in rows in one shared Google Sheet, one tab for each kind of record. `/api/graph/intake` loads the rows added since the last call and lists every refused row with the reason. Rows sent to `/api/graph/rows` with a key wait until they are released; `awaiting_review` in `/api/graph/totals` is how many are waiting.
 
 ## How it works
 
@@ -54,7 +53,7 @@ New records wait for review before they are public. `awaiting_review` in `/api/g
 | `write.mjs` | Writes records. Adds what is missing, never overwrites, keeps both values when sources differ |
 | `load.mjs` | Loads a sheet of any size. Running it twice changes nothing |
 | `maps/` | How the columns of each older sheet match the standard ones |
-| `release.mjs` | Makes a reviewed load public |
+| `release.mjs` | Makes a waiting load public |
 | `refresh.mjs` | Applies a changed rule to every record |
 | `graph.mjs` | Answers every question in the table above |
 | `server.mjs`, `index.html` | The public address and the page |
@@ -76,8 +75,8 @@ node load.mjs facts.csv --tab fact --commit   # writes them, awaiting review
 
 ## The AI desks
 
-Thirteen AI workers do the research. Each has one job and one page of instructions in [`company/desks`](company/desks). All follow [`company/rules.md`](company/rules.md). They talk in shared channels. No email, complaint, article or post goes out unless two other desks have checked it against the graph.
+Thirteen AI workers do the research. Each has one job and one page of instructions in [`company/desks`](company/desks). All follow [`company/rules.md`](company/rules.md). They talk in shared channels. They talk over every email, complaint, article and post with each other before it goes out.
 
 ## Corrections
 
-To correct a record, open an issue with its id and the document that shows the error. Do not post home addresses, private phone numbers or private email addresses.
+To correct a record, open an issue with its id and the document that shows the error.

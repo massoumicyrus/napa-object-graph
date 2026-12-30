@@ -1,12 +1,10 @@
 // Checks the rules every row passes through. Run before every deploy: npm run check. With BASE set it also checks the live service.
 import assert from 'node:assert/strict';
 import {readdirSync} from 'node:fs';
-import {rowToRecords, nameKey, mask, apn, geohash, metres, edgeKey, schema, finishNode} from './lib.mjs';
+import {rowToRecords, nameKey, apn, geohash, metres, edgeKey, schema, finishNode} from './lib.mjs';
 const ctx = {author: 'a', session: 's', batch: 'b', at: '2026-12-30T00:00:00Z', visibility: 'private'};
 assert.equal(nameKey('Gregory, Ryan M. (Supervisor)'), 'ryan gregory');
 assert.equal(nameKey('4300 Atlas Peak, LLC'), '4300 atlas peak llc');
-assert.equal(mask('write to someone@example.com or clerk@napacounty.gov'), 'write to [email removed] or clerk@napacounty.gov');
-assert.equal(mask('call (707) 555-0100 or 707-555-0100, parcel 049-250-009, file 26-1628'), 'call [phone removed] or [phone removed], parcel 049-250-009, file 26-1628');
 assert.equal(apn('032-160-086-000'), '032-160-086'); assert.equal(apn('12345'), null);
 assert.equal(geohash(57.64911, 10.40744), 'u4pruydqq'); assert.ok(Math.abs(metres(38.3, -122.3, 38.31, -122.3) - 1112) < 3);
 assert.match(rowToRecords('fact', {text: 'x', source: 'y', about: 'z'}, ctx).reject, /quote/);
