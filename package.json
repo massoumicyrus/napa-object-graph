@@ -1,0 +1,1 @@
+{"name":"napa-graph","private":true,"type":"module","engines":{"node":">=22"},"scripts":{"start":"node server.mjs","check":"node check.mjs"},"dependencies":{"@google-cloud/firestore":"^7.11.0","cytoscape":"^3.35.1"}}

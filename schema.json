@@ -1,0 +1,40 @@
+{
+  "about": "Every record is one of eight kinds. The original type of an older record stays in the field `type`. No other kinds are added.",
+  "kinds": {
+    "person": "A human being.",
+    "organization": "A company, agency, committee, trust, non-profit or any other body.",
+    "parcel": "A place: an assessor parcel, a site, a facility, an address.",
+    "record": "A document or an official entry: permit, filing, minutes, licence, contract, web page, email.",
+    "request": "A public records request and its live state.",
+    "complaint": "A complaint or referral sent to one destination, and its live state.",
+    "event": "Something that happened on a date: a vote, an agenda item, a decision, a meeting.",
+    "fact": "One checkable statement with the source's own words."
+  },
+  "common": ["source", "locator", "quote", "date", "evidence", "names", "links", "author", "session"],
+  "status_columns": ["status", "graph_id", "reason"],
+  "tabs": {
+    "person":       {"columns": ["id", "name", "role", "organization_id"], "required": ["name", "source"], "anchor": ["role", "organization_id", "links"], "id": "person:<first-last>"},
+    "organization": {"columns": ["id", "name", "type", "registry_id", "domain", "address"], "required": ["name", "source"], "anchor": ["registry_id", "domain", "address", "links"], "id": "organization:<slug>"},
+    "parcel":       {"columns": ["id", "apn", "name", "address", "acres", "lat", "lon", "coord_source"], "required": ["apn", "source"], "id": "parcel:<xxx-xxx-xxx>"},
+    "record":       {"columns": ["id", "type", "title", "agency", "number", "url", "sha256", "pages"], "required": ["title", "source"], "id": "doc:<sha256> | permit:<agency>:<number> | record:<16 hex of source+title>"},
+    "request":      {"columns": ["id", "agency", "number", "subject", "sent_date", "due_date", "state", "productions", "last_update"], "required": ["agency", "number", "state", "source"], "id": "request:<agency>:<number>"},
+    "complaint":    {"columns": ["id", "recipient", "channel", "case_number", "subject", "filed_date", "state", "reply_date", "last_update"], "required": ["recipient", "state", "source"], "id": "complaint:<recipient>:<case number or 12 hex of subject>"},
+    "event":        {"columns": ["id", "type", "title", "body", "item", "outcome"], "required": ["title", "date", "source"], "id": "event:<body>:<date>:<item or 12 hex of title>"},
+    "fact":         {"columns": ["id", "type", "text", "about"], "required": ["text", "source"], "anchor": ["about", "names", "links"], "id": "fact:<first 16 hex of SHA-256(source + quote)>", "note": "type `fact` needs the source's exact words in `quote`; type `finding` is an analysis result and may leave it empty"},
+    "edge":         {"columns": ["from", "relation", "to", "amount", "note"], "required": ["from", "relation", "to", "source"], "id": "edge:<SHA-256(from|relation|to)>"},
+    "alias":        {"columns": ["alias_id", "canonical_id", "basis"], "required": ["alias_id", "canonical_id", "basis", "source"], "id": "alias_id"}
+  },
+  "evidence": ["documented", "estimated", "verified_absent", "contradicted", "unresolved"],
+  "request_states": ["open", "extended", "partial", "produced", "closed", "denied", "unanswered"],
+  "complaint_states": ["draft", "filed", "acknowledged", "open_case", "answered", "closed", "rejected"],
+  "legacy_types": {
+    "person": ["person", "donor", "operator", "contact", "official_custodian", "records-custodian", "official", "individual", "Person"],
+    "organization": ["organization", "company", "business", "agency", "org", "firm", "committee", "trust", "entity", "government_body", "government body", "secured-party", "media outlet", "winery", "intermediary", "nonprofit", "llc", "pac", "government_agency", "public_body"],
+    "parcel": ["parcel", "site", "place", "property", "facility", "building", "address", "address-cluster", "address_cluster", "parcel_area", "home", "water_right", "project"],
+    "request": ["public_records_request", "records-demand", "request"],
+    "complaint": ["filing", "complaint", "case", "fppc_case"],
+    "event": ["agency_submission_receipt", "agency_request_update", "agency_release_notice", "agency_closure_notice", "agency_production", "production", "matter", "decision", "event", "vote", "meeting", "ballot measure", "agenda_item", "motion", "limitations_event", "disposition"],
+    "fact": ["fact", "claim", "finding", "item", "statement", "hypothesis", "thing", "allegation", "fleet_fact", "calculated_fact", "negative_search_result", "evidence_gap", "rejected_statement", "pattern", "measurement", "disclosure_discrepancy", "finding_revision", "identity_claim"],
+    "row": ["source_observation", "source_value", "source_link_cited_by_workbook", "sheet_tab", "google_workbook", "revision_fragment", "ontology", "protocol_task", "sheet_reported_task", "proposed_evidence_acquisition", "native_task", "task", "resolution-task", "acquisition_task", "investigative_track", "graph", "source_coverage"]
+  }
+}

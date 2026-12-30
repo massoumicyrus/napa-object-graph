@@ -1,0 +1,28 @@
+// Checks the rules every row passes through. Run before every deploy: npm run check. With BASE set it also checks the live service.
+import assert from 'node:assert/strict';
+import {readdirSync} from 'node:fs';
+import {rowToRecords, nameKey, mask, apn, geohash, metres, edgeKey, schema, finishNode} from './lib.mjs';
+const ctx = {author: 'a', session: 's', batch: 'b', at: '2026-12-30T00:00:00Z', visibility: 'private'};
+assert.equal(nameKey('Gregory, Ryan M. (Supervisor)'), 'ryan gregory');
+assert.equal(nameKey('4300 Atlas Peak, LLC'), '4300 atlas peak llc');
+assert.equal(mask('write to someone@example.com or clerk@napacounty.gov'), 'write to [email removed] or clerk@napacounty.gov');
+assert.equal(mask('call (707) 555-0100 or 707-555-0100, parcel 049-250-009, file 26-1628'), 'call [phone removed] or [phone removed], parcel 049-250-009, file 26-1628');
+assert.equal(apn('032-160-086-000'), '032-160-086'); assert.equal(apn('12345'), null);
+assert.equal(geohash(57.64911, 10.40744), 'u4pruydqq'); assert.ok(Math.abs(metres(38.3, -122.3, 38.31, -122.3) - 1112) < 3);
+assert.match(rowToRecords('fact', {text: 'x', source: 'y', about: 'z'}, ctx).reject, /quote/);
+assert.match(rowToRecords('fact', {text: 'x', quote: 'x', source: 'y'}, ctx).reject, /about/);
+assert.match(rowToRecords('person', {name: 'A B'}, ctx).reject, /source/);
+const f = rowToRecords('fact', {text: 'x', quote: 'q', source: 'y', about: 'parcel:049-250-009', author: 'muse'}, ctx);
+assert.deepEqual(f, rowToRecords('fact', {text: 'x', quote: 'q', source: 'y', about: 'parcel:049-250-009', author: 'muse'}, ctx));
+assert.equal(f.edges[0].to, 'parcel:049-250-009'); assert.equal(f.nodes[0].by, 'muse/s'); assert.equal(f.nodes[0].visibility, 'private');
+assert.equal(finishNode({id: 'x', type: 'matter', name: 'n'}).kind, 'event'); assert.equal(edgeKey('a', 'b', 'c').length, 64);
+for (const m of readdirSync(new URL('./maps/', import.meta.url))) if (m !== 'shared.mjs') { const x = await import('./maps/' + m); assert.ok(x.name && x.sheet && x.author && typeof x.default === 'function', m); }
+if (process.env.BASE) {
+  const get = async p => { const t = Date.now(), r = await fetch(process.env.BASE + p); return {status: r.status, ms: Date.now() - t, body: await r.json()}; };
+  const w = await get('/api/graph/walk?id=organization:ole-health&depth=1&limit=1000'); assert.equal(w.status, 200); assert.ok(w.body.returned >= 125, 'OLE Health links: ' + w.body.returned);
+  const s = await get('/api/graph/search?q=Alfredo%20Pedroza'); const o = await get('/api/graph/objects/person%3Aalfredo-pedroza'); assert.equal(o.body.object.name, 'Alfredo Pedroza'); assert.equal(s.body.results[0].id, o.body.object.id);
+  assert.equal((await get('/api/graph/objects/no-such-record')).status, 404);
+  const held = await fetch(process.env.BASE + '/api/graph/rows', {method: 'POST', body: '{}'}); assert.equal(held.status, 401);
+  console.log({walk_ms: w.ms, search_ms: s.ms, object_ms: o.ms, ole_health_links: w.body.returned});
+}
+console.log('all checks passed');

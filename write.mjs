@@ -1,0 +1,106 @@
+// The one write path. The sheet loader and the web API both use it, so every row meets the same rules.
+// Rules: ids are matched exactly or through an explicit alias, never by name. A record already present is only filled in;
+// a differing value is kept in `conflicts`. Links whose two ends do not exist are refused with a reason.
+// A load that awaits review writes to held_nodes and held_edges only; the public never reads those until release.mjs moves them.
+import {db, col} from './db.mjs';
+import {key, edgeKey, finishNode, rowToRecords, apn} from './lib.mjs';
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const own = new Set(['src', 'locator', 'quote', 'date', 'evidence', 'by', 'batch', 'sheet_row', 'at', 'visibility', 'nw', 'tw', 'names', 'geohash', 'kind', 'type', 'id', 'conflicts', 'name']);
+
+export function loader({batch, at, commit, visibility}) {
+  const hide = visibility === 'private';
+  const known = new Map(); // id -> {id, kind, name, held, data} or null; ids are resolved through explicit aliases only
+  // `full` reads the whole record, for records about to be written; the two ends of a link need only kind and name.
+  async function lookup(ids, full) {
+    ids = [...new Set(ids)].filter(i => { const n = known.get(i); return n === undefined || full && n && !n.to && !n.data; });
+    const get = async (name, held, list) => (await Promise.all(Array.from({length: Math.ceil(list.length / 300)}, (_, i) => db.getAll(...list.slice(i * 300, i * 300 + 300).map(x => col(name, held).doc(key(x))), ...(full || name === 'aliases' ? [] : [{fieldMask: ['kind', 'name']}]))))).flat();
+    const [al, pub, held] = await Promise.all([get('aliases', false, ids), get('nodes', false, ids), get('nodes', true, ids)]);
+    const again = [];
+    ids.forEach((id, i) => {
+      const d = hide && held[i].exists ? held[i].data() : pub[i].exists ? pub[i].data() : held[i].exists ? held[i].data() : null;
+      if (al[i].exists) { again.push(al[i].data().id); known.set(id, {to: al[i].data().id}); }
+      else known.set(id, d && {id, kind: d.kind, name: d.name, held: !pub[i].exists, data: full ? d : undefined});
+    });
+    if (again.length) await lookup(again, full);
+  }
+  const find = id => { let n = known.get(id), i = 0; while (n?.to && i++ < 9) n = known.get(n.to); return n?.to ? null : n; };
+  const real = id => { let n = known.get(id), i = 0; while (n?.to && i++ < 9) { id = n.to; n = known.get(id); } return id; };
+
+  const count = {rows: 0, accepted: 0, already: 0, rejected: 0, nodes: 0, filled: 0, edges: 0, aliases: 0, failed: 0}, reasons = {};
+  const writer = db.bulkWriter({throttling: {initialOpsPerSecond: 2000, maxOpsPerSecond: 8000}});
+  writer.onWriteError(e => { if (e.code === 6) return false; if (e.failedAttempts < 6) return true; count.failed++; console.error(e.code, e.message.slice(0, 200)); return false; });
+  const quiet = p => p.catch(() => {}), dirty = new Map();
+  const put = (n, held) => dirty.set(n.id, {n, held, fresh: !!dirty.get(n.id)?.fresh});
+
+  async function flush(rows) {
+    const results = [], links = [];
+    const pick = f => rows.flatMap(r => r.recs.flatMap(f));
+    await lookup(pick(x => x.nodes.map(n => n.id)), true);
+    await lookup(pick(x => [...x.edges.flatMap(e => [e.from, e.to]), ...x.aliases.flatMap(a => [a.alias, a.id])]));
+    const keys = [...new Set(pick(x => x.edges.map(e => edgeKey(e.from = real(e.from), e.relation, e.to = real(e.to)))))].filter(k => !known.has('edge:' + k));
+    for (const h of [false, true]) for (let i = 0; i < keys.length; i += 3000) (await db.getAll(...keys.slice(i, i + 3000).map(k => col('edges', h).doc(k)), {fieldMask: ['relation']})).forEach(d => d.exists && known.set('edge:' + d.id, 1));
+    for (const {row, recs, reject} of rows) {
+      const notes = []; let id = '', fresh = false;
+      for (const r of recs) for (const n of r.nodes) {
+        n.id = real(n.id); id ||= n.id;
+        const old = find(n.id);
+        if (!old || old.held && !hide && n.visibility !== 'private') { fresh = true; // a public load never opens a record that awaits review; it adds a public one beside it
+          count.nodes++; const held = n.visibility === 'private'; put(n, held); dirty.get(n.id).fresh = true; known.set(n.id, {id: n.id, kind: n.kind, name: n.name, held, data: n}); continue; }
+        const add = {}, clash = [], newer = ['request', 'complaint'].includes(n.kind) && String(n.as_of || '') > String(old.data.as_of || '');
+        for (const [k, v] of Object.entries(n)) if (!own.has(k)) { if (old.data[k] === undefined || newer) { if (!same(old.data[k], v)) add[k] = v; } else if (!same(old.data[k], v)) clash.push({field: k, value: v, src: n.src, by: n.by, batch}); }
+        for (const k of ['date', 'locator', 'quote']) if (old.data[k] === undefined && n[k] !== undefined) add[k] = n[k];
+        if (old.data.name === old.id && n.name !== n.id) add.name = n.name; // a printed name replaces a bare id
+        const names = [...new Set([...(old.data.names || []), ...(n.names || [])])]; if (names.length > (old.data.names || []).length) add.names = names;
+        const fresher = clash.filter(c => !(old.data.conflicts || []).some(x => x.field === c.field && same(x.value, c.value)));
+        if (fresher.length) add.conflicts = [...(old.data.conflicts || []), ...fresher].slice(-40);
+        if (newer && old.data.state && add.state) add.states = [...(old.data.states || []), {state: old.data.state, as_of: old.data.as_of || null}];
+        if (Object.keys(add).length) { fresh = true; count.filled++; const m = finishNode({...old.data, ...add, at, batch, batches: [...new Set([...(old.data.batches || [old.data.batch]), batch])].filter(Boolean)}); old.data = m; put(m, old.held || hide); }
+      }
+      for (const r of recs) for (const a of r.aliases) {
+        if (find(a.alias) && !known.get(a.alias)?.to) { notes.push('alias id is a live record: ' + a.alias); continue; }
+        if (!find(a.id)) { notes.push('alias target not found: ' + a.id); continue; }
+        id ||= a.alias; if (!known.get(a.alias)?.to) { fresh = true; count.aliases++; known.set(a.alias, {to: a.id}); if (commit) quiet(writer.create(col('aliases').doc(key(a.alias)), a)); }
+      }
+      for (const r of recs) for (const e of r.edges) {
+        if (e.from === e.to) continue;
+        for (const end of [e.from, e.to]) { const a = /^parcel:\d{3}-\d{3}-\d{3}$/.test(end) && !find(end) && apn(end); if (a) { const p = finishNode({id: end, kind: 'parcel', type: 'parcel', apn: a, name: a, src: e.src, by: e.by, batch, at, visibility}); count.nodes++; put(p, hide); dirty.get(end).fresh = true; known.set(end, {id: end, kind: 'parcel', name: a, held: hide, data: p}); } }
+        const f = find(e.from), t = find(e.to);
+        if (!f || !t) { notes.push('link target not found: ' + (f ? e.to : e.from)); continue; }
+        const k = edgeKey(e.from, e.relation, e.to), hidden = f.held || t.held || hide && e.visibility !== 'public';
+        id ||= 'edge:' + k; if (known.has('edge:' + k)) continue; known.set('edge:' + k, 1);
+        fresh = true; count.edges++; const {visibility: _, ...body} = e;
+        links.push([col('edges', hidden).doc(k), {id: 'edge:' + k, ...body, fn: f.name?.slice(0, 160), fk: f.kind, tn: t.name?.slice(0, 160), tk: t.kind}]);
+      }
+      const why = reject || (!id && (notes[0] || 'nothing to load')), status = why ? 'rejected' : 'accepted';
+      count[status]++; if (!why && !fresh) count.already++;
+      if (why) reasons[why.replace(/[:"].*/s, '')] = (reasons[why.replace(/[:"].*/s, '')] || 0) + 1;
+      results.push({row, status, graph_id: id, reason: why || notes.join(' | ').slice(0, 500)});
+    }
+    if (commit) {
+      for (const {n, held, fresh} of dirty.values()) quiet(fresh ? writer.create(col('nodes', held).doc(key(n.id)), n) : writer.set(col('nodes', held).doc(key(n.id)), n));
+      for (const [ref, e] of links) quiet(writer.create(ref, e));
+      await writer.flush();
+    }
+    dirty.clear(); if (known.size > 1.5e6) known.clear();
+    return results;
+  }
+  const started = Date.now();
+  async function finish(extra = {}) {
+    if (commit) await writer.close();
+    const seconds = (Date.now() - started) / 1000, writes = count.nodes + count.filled + count.edges + count.aliases;
+    const report = {batch, at, committed: !!commit, visibility, ...extra, ...count, reasons, seconds: +seconds.toFixed(1), rows_per_minute: Math.round(count.rows / seconds * 60), usd: +(writes * 0.99e-6 + count.rows * 3 * 0.33e-6).toFixed(4)};
+    if (commit) await db.collection('batches').doc(batch).set(report);
+    return report;
+  }
+  return {flush, finish, count};
+}
+// Rows sent straight to the graph by a worker: {tab, author, session, rows: [...]}. They wait for review like every load.
+export async function addRows({tab, author, session, rows}) {
+  if (!Array.isArray(rows) || !rows.length || rows.length > 5000) throw Object.assign(new Error('send 1 to 5000 rows'), {status: 400});
+  if (!author || !session) throw Object.assign(new Error('author and session are required'), {status: 400});
+  const at = new Date().toISOString(), batch = `rows-${at.replace(/\D/g, '')}`, l = loader({batch, at, commit: true, visibility: 'private'});
+  l.count.rows = rows.length;
+  const results = await l.flush(rows.map((r, i) => { const x = rowToRecords(r.record_type || tab, r, {author, session, batch, at, row: i + 1, visibility: 'private'}); return {row: i + 1, recs: x.reject ? [] : [x], reject: x.reject}; }));
+  return {report: await l.finish({by: author + '/' + session, rejected: results.filter(x => x.status === 'rejected').slice(0, 100)}), results};
+}

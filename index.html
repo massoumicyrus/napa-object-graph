@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Napa Object Graph</title>
+<style>
+:root{--ink:#16181d;--soft:#5d6472;--line:#e3e5ea;--page:#fff;--mark:#8a1c2b}
+@media(prefers-color-scheme:dark){:root{--ink:#eceef2;--soft:#9aa1af;--line:#2a2e37;--page:#111318;--mark:#e0707f}}
+*{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 system-ui,sans-serif;height:100dvh;display:grid;grid-template:auto 1fr/minmax(300px,440px) 1fr}
+header{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line)}
+h1{font-size:16px;margin:0}input{flex:1 1 260px;min-width:0;max-width:640px;font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:8px;padding:8px 12px}input:focus{outline:2px solid var(--mark);outline-offset:-1px}
+#totals{color:var(--soft);font-size:13px}aside{overflow:auto;padding:16px;border-right:1px solid var(--line)}#map{min-height:0;min-width:0}
+h2{font-size:19px;line-height:1.3;margin:0 0 4px;overflow-wrap:anywhere}summary,h3{font-size:14px;font-weight:600;margin:16px 0 4px;cursor:pointer}h3{cursor:auto}
+.k{color:var(--soft);font-size:13px;overflow-wrap:anywhere}ul{list-style:none;margin:0;padding:0}li{border-top:1px solid var(--line)}button{all:unset;cursor:pointer}li button{display:block;width:100%;padding:8px 0;overflow-wrap:anywhere}button:hover,button:focus-visible{color:var(--mark)}
+blockquote{margin:8px 0;padding-left:12px;border-left:2px solid var(--mark)}p{margin:8px 0;overflow-wrap:anywhere}a{color:var(--mark)}dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:8px 0;font-size:13px}dt{color:var(--soft)}dd{margin:0;overflow-wrap:anywhere}
+@media(max-width:760px){body{grid-template:auto 38dvh 1fr/1fr}#map{order:1}aside{order:2;border:0;border-top:1px solid var(--line)}}
+</style></head><body>
+<header><h1>Napa Object Graph</h1><input id="q" type="search" placeholder="Name, parcel number, case number or words" aria-label="Search the graph"><button data-list="requests">Records requests</button><button data-list="complaints">Complaints</button><span id="totals"></span></header>
+<aside id="side" aria-live="polite"></aside><div id="map"></div>
+<script src="/cytoscape.js"></script><script>
+const $=i=>document.getElementById(i),side=$('side'),api=(p,a={})=>fetch('/api/graph/'+p+'?'+new URLSearchParams(a)).then(async r=>{const b=await r.json();if(!r.ok)throw new Error(b.error);return b}),el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e},say=s=>String(s).replace(/_/g,' '),n=x=>x.toLocaleString();
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim(),tint={person:'#b3283c',organization:'#3a76b0',parcel:'#5c9148',record:'#8b8f99',request:'#c07a14',complaint:'#8450b3',event:'#268f90',fact:'#a7abb5'},plural={person:'People',organization:'Organizations',parcel:'Places',record:'Documents',request:'Records requests',complaint:'Complaints',event:'Votes and events',fact:'Facts'};
+const cy=cytoscape({container:$('map'),style:[{selector:'node',style:{'background-color':e=>tint[e.data('kind')],width:e=>e.data('root')?36:18,height:e=>e.data('root')?36:18,label:e=>String(e.data('name')).slice(0,30),'font-size':11,color:css('--ink'),'text-valign':'bottom','text-margin-y':3,'min-zoomed-font-size':7}},{selector:'edge',style:{width:e=>Math.min(1+(e.data('n')||1)/8,6),'line-color':css('--line'),'curve-style':'haystack'}}]});
+cy.on('tap','node',e=>show(e.target.id()));
+const items=(ul,list)=>{for(const [r,sub] of list){const b=el('button',r.name||r.id);b.onclick=()=>show(r.id);if(sub)b.append(el('div',sub,'k'));const l=el('li');l.append(b);ul.append(l)}},group=(title,list)=>{if(!list.length)return;side.append(el('h3',title));const u=el('ul');items(u,list);side.append(u)};
+const linked=(w,out=[])=>{for(const e of w.relationships){const mine=e.from===w.root,i=mine?e.to:e.from;out.push([{id:i,name:mine?e.tn:e.fn},[say(e.relation),e.amount&&'$'+n(e.amount),e.date,e.src].filter(Boolean).join(' · ').slice(0,180)])}return out};
+let turn=0;
+async function show(id){const me=++turn;history.replaceState(0,'','#'+encodeURIComponent(id));side.replaceChildren(el('p','Loading…','k'));
+ try{const [{object:o},near]=await Promise.all([api('object',{id}),api('associates',{id,limit:200})]);if(me!==turn)return;side.scrollTop=0;side.replaceChildren(el('h2',o.name),el('div',say(o.type)+' · '+o.id,'k'));
+ if(o.text&&o.text!==o.name)side.append(el('p',o.text));if(o.quote&&o.quote!==o.text)side.append(el('blockquote',o.quote));
+ const d=el('dl');for(const [k,v] of Object.entries({state:o.state,detail:o.state_detail,sent:o.sent_date,due:o.due_date,date:o.date,agency:o.agency,number:o.number,'parcel number':o.apn,acres:o.acres,grade:o.grade,link:o.url,source:o.src,'added by':o.by})){if(v==null||v==='')continue;d.append(el('dt',k));const x=el('dd');if(/^https?:\/\//.test(v)){const a=el('a',v);a.href=v;a.rel='noopener';x.append(a)}else x.textContent=v;d.append(x)}side.append(d);
+ group('Connected people and organizations · '+near.associates.length,near.associates.map(a=>[a,a.via[0].through?'through '+a.via[0].name+(a.count>1?' and '+n(a.count-1)+' more':''):say(a.via[0].relation)+(a.count>1?' · '+n(a.count)+' links':'')]));
+ for(const [k,c] of Object.entries(o.links_by_kind||{})){const s=el('details'),u=el('ul');let next,busy;const more=async()=>{if(busy)return;busy=1;const w=await api('walk',{id:o.id,kinds:k,limit:100,...(next&&{cursor:next})});items(u,linked(w));next=w.next;busy=0;m.hidden=!next};const m=el('button','Show more');m.hidden=true;m.onclick=more;s.append(el('summary',plural[k]+' · '+n(c)),u,m);s.ontoggle=()=>{if(s.open&&!u.children.length)more()};side.append(s)}
+ api('walk',{id:o.id,limit:1}).then(w=>{if(me===turn&&w.same_name?.records.length)group('Filed under the same name, not confirmed as the same · '+w.same_name.records.length,w.same_name.records.map(r=>[r,r.src]))});
+ cy.elements().remove();const pick=near.associates.slice(0,60);cy.add([{data:{id:o.id,name:o.name,kind:o.kind,root:1}},...pick.map(a=>({data:{id:a.id,name:a.name,kind:a.kind}})),...pick.map(a=>({data:{source:o.id,target:a.id,n:a.count}}))]);cy.layout({name:'concentric',animate:false,minNodeSpacing:34,concentric:e=>e.data('root')?1e6:e.connectedEdges().data('n')||1,levelWidth:()=>Math.max(1,(pick[0]?.count||1)/3)}).run()}catch(e){if(me===turn)side.replaceChildren(el('p',e.message))}}
+async function find(q){const me=++turn;try{const r=await api('search',{q,limit:60});if(me!==turn)return;side.replaceChildren(el('h2',r.results.length?'Results for '+q:'Nothing found for '+q));group('',r.results.map(x=>[x,say(x.type)+(x.links?' · '+n(x.links)+' links':'')+(x.date?' · '+x.date:'')]))}catch(e){side.replaceChildren(el('p',e.message))}}
+for(const b of document.querySelectorAll('[data-list]'))b.onclick=async()=>{const me=++turn;side.replaceChildren(el('p','Loading…','k'));const r=await api(b.dataset.list);if(me!==turn)return;side.replaceChildren(el('h2',b.textContent),el('p',Object.entries(r.counts).map(([k,v])=>n(v)+' '+say(k)).join(' · '),'k'));group('',r.results.map(x=>[x,[x.overdue?n(x.days_overdue)+' days overdue':say(x.state),x.agency||x.recipient,x.sent_date&&'sent '+x.sent_date,x.due_date&&'due '+x.due_date].filter(Boolean).join(' · ')]))};
+let wait;$('q').oninput=e=>{clearTimeout(wait);const v=e.target.value.trim();if(v.length>2)wait=setTimeout(()=>find(v),250)};
+api('totals').then(t=>$('totals').textContent=n(t.records)+' records · '+n(t.links)+' links');
+show(decodeURIComponent(location.hash.slice(1))||'person:alfredo-pedroza');
+</script></body></html>

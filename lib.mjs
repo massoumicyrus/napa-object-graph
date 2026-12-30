@@ -1,0 +1,90 @@
+// Shared rules: ids, kinds, search words, map position, masking, row -> records. No other file defines a rule.
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+export const schema = JSON.parse(readFileSync(new URL('./schema.json', import.meta.url)));
+export const sha = s => createHash('sha256').update(s).digest('hex');
+export const key = id => sha(String(id));
+export const slug = s => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/['’.]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 90);
+export const edgeKey = (from, relation, to) => sha(from + '|' + relation + '|' + to);
+const kindOf = {};
+for (const [k, list] of Object.entries(schema.legacy_types)) for (const t of list) kindOf[t.toLowerCase()] = k;
+export const kind = type => schema.kinds[type] ? type : kindOf[String(type || '').toLowerCase()] || 'record';
+
+const stop = new Set('the a an and or of to in on at by for from with is was were are be as it its this that not no any all has have had which who will'.split(' '));
+export function words(text, max) {
+  const s = String(text || ''), out = new Set();
+  for (const a of s.match(/\b\d{3}-\d{3}-\d{3}\b/g) || []) { out.add(a); out.add(a.replace(/-/g, '')); }
+  for (const w of s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/)) {
+    if (w.length > 1 && w.length < 40 && !stop.has(w)) out.add(w);
+    if (out.size >= max) break;
+  }
+  return [...out];
+}
+// A name as filed, in one spelling: "Gregory, Ryan M. (Supervisor)" -> "ryan gregory". Used to list same-name records, never to merge them.
+export function nameKey(s) {
+  s = String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/\([^)]*\)/g, ' ').trim();
+  const m = s.match(/^([^,]+),\s*([^,]+)$/);
+  if (m && !/^(inc|llc|lp|llp|ltd|co|corp|corporation|incorporated|na|jr|sr|ii|iii|iv|md|phd|esq|trustee)\b/i.test(m[2])) s = m[2] + ' ' + m[1];
+  return s.toLowerCase().replace(/['’.]/g, '').split(/[^a-z0-9&]+/).filter((w, i, a) => w && !(a.length > 2 && i > 0 && i < a.length - 1 && w.length === 1)).join(' ').slice(0, 120);
+}
+const B32 = '0123456789bcdefghjkmnpqrstuvwxyz';
+export function geohash(lat, lon, len = 9) {
+  let la = [-90, 90], lo = [-180, 180], h = '', bit = 0, ch = 0, even = true;
+  while (h.length < len) {
+    const r = even ? lo : la, v = even ? lon : lat, m = (r[0] + r[1]) / 2;
+    if (v >= m) { ch = ch * 2 + 1; r[0] = m; } else { ch *= 2; r[1] = m; }
+    even = !even; if (++bit === 5) { h += B32[ch]; bit = 0; ch = 0; }
+  }
+  return h;
+}
+export function metres(a, b, c, d) {
+  const r = Math.PI / 180, x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2;
+  return 12742000 * Math.asin(Math.sqrt(x));
+}
+// Phone numbers never enter the graph. The quote's id is computed before masking, so the id still matches the source.
+export const mask = s => typeof s === 'string' ? s.replace(/(?<![\d-])(?:\+?1[\s.-]?)?(?:\(\d{3}\)\s?|\d{3}[\s.-])\d{3}[\s.-]\d{4}(?![\d-])/g, '[phone removed]')
+  .replace(/https:\/\/mail\.google\.com\/\S*?([0-9a-f]{16})\b/g, 'gmail:$1').replace(/(?<![\w.+-])[\w.+-]{1,64}@(?![\w.-]+\.(?:gov|org|us|edu)\b)[\w-]+(?:\.[\w-]+)+/g, '[email removed]') : s;
+export const apn = s => { const d = String(s || '').replace(/\D/g, ''); return /^\d{9}(000)?$/.test(d) ? `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6, 9)}` : null; };
+const iso = s => { const t = String(s || '').trim(); if (/^\d{4}(-\d\d(-\d\d)?)?/.test(t)) return t.slice(0, 10); const m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` : t || undefined; };
+const clean = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== ''));
+
+export function finishNode(n) {
+  n = clean(n); n.kind ||= kind(n.type); n.type ||= n.kind; n.visibility ||= 'public';
+  for (const f of Object.keys(n)) if (!['id', 'kind', 'type', 'apn', 'batch', 'at', 'geohash'].includes(f)) n[f] = mask(n[f]);
+  n.name = String((n.name !== n.id && n.name) || n.title || n.subject || n.text || n.id).slice(0, 300);
+  for (const f of ['lat', 'lon', 'acres']) if (typeof n[f] === 'string') n[f] = Number(n[f].replace(/,/g, ''));
+  n.names = [...new Set([...(n.names || []), ...(n.kind === 'person' || n.kind === 'organization' ? [n.name] : [])].map(nameKey).filter(Boolean))].slice(0, 40);
+  if (!n.names.length) delete n.names;
+  n.nw = words([n.name, ...(n.names || []), n.id].join(' '), 60);
+  const nw = new Set(n.nw);
+  n.tw = words([n.text, n.quote, n.subject, n.number].filter(Boolean).join(' '), 120).filter(w => !nw.has(w));
+  if (Number.isFinite(n.lat) && Number.isFinite(n.lon)) n.geohash = geohash(n.lat, n.lon); else { delete n.lat; delete n.lon; }
+  return n;
+}
+const splitLinks = s => String(s || '').split(/\s*;\s*/).filter(Boolean).map(x => { const i = x.indexOf('>'); return i > 0 ? {relation: slug(x.slice(0, i)).replace(/-/g, '_'), to: x.slice(i + 1).trim()} : {relation: 'about', to: x}; });
+
+// One sheet row -> {nodes, edges, aliases, id} or {reject}. Every rejection says what is missing.
+export function rowToRecords(tab, row, ctx = {}) {
+  const spec = schema.tabs[tab]; if (!spec) return {reject: 'unknown record type "' + tab + '"'};
+  const r = {}; for (const [k, v] of Object.entries(row)) { const t = typeof v === 'string' ? v.trim() : v; if (t !== '' && t != null) r[k] = t; }
+  for (const c of spec.required) if (r[c] === undefined) return {reject: 'missing ' + c};
+  if (spec.anchor && !spec.anchor.some(c => r[c] !== undefined)) return {reject: 'needs one of: ' + spec.anchor.join(', ')};
+  const by = [r.author || ctx.author, r.session || ctx.session].filter(Boolean).join('/') || 'unknown';
+  const stamp = {src: mask(String(r.source)), locator: r.locator, quote: r.quote && String(r.quote), date: iso(r.date), evidence: r.evidence || 'documented', by, batch: ctx.batch, sheet_row: ctx.row, at: ctx.at};
+  if (tab === 'alias') return {id: r.alias_id, aliases: [{alias: r.alias_id, id: r.canonical_id, basis: r.basis, ...clean(stamp)}], nodes: [], edges: []};
+  const edges = [], link = (from, relation, to, extra) => edges.push(clean({from, relation, to, ...stamp, quote: undefined, ...extra}));
+  if (tab === 'edge') { link(r.from, slug(r.relation).replace(/-/g, '_'), r.to, {amount: r.amount === undefined ? undefined : Number(String(r.amount).replace(/[$,]/g, '')), note: mask(r.note), quote: mask(r.quote)}); return {id: 'edge:' + edgeKey(r.from, edges[0].relation, r.to), nodes: [], edges, aliases: []}; }
+  const {id: given, source, locator, quote, date, evidence, links, author, session, about, names, organization_id, status, graph_id, reason, visibility, ...rest} = r;
+  const n = {...stamp, visibility: visibility || ctx.visibility, names: names && String(names).split(/\s*;\s*/), kind: tab, type: tab};
+  let id = given;
+  if (tab === 'person') { id ||= 'person:' + slug(r.name); Object.assign(n, rest); if (organization_id) link(id, 'role_at', organization_id, {note: r.role}); }
+  else if (tab === 'organization') { id ||= 'organization:' + slug(r.name); Object.assign(n, rest); }
+  else if (tab === 'parcel') { const a = apn(r.apn); if (!a) return {reject: 'APN is not nine digits: ' + r.apn}; id ||= 'parcel:' + a; Object.assign(n, rest, {apn: a, name: r.name || (r.address ? a + ' · ' + r.address : a), lat: r.lat === undefined ? undefined : Number(r.lat), lon: r.lon === undefined ? undefined : Number(r.lon)}); }
+  else if (tab === 'record') { id ||= r.sha256 ? 'doc:' + r.sha256 : r.type === 'permit' && r.agency && r.number ? `permit:${slug(r.agency)}:${r.number}` : 'record:' + sha(source + '|' + r.title + '|' + (r.url || '')).slice(0, 16); Object.assign(n, rest, {name: r.title}); }
+  else if (tab === 'request') { if (!schema.request_states.includes(r.state)) return {reject: 'state must be one of: ' + schema.request_states.join(', ')}; id ||= `request:${slug(r.agency)}:${String(r.number).replace(/^#/, '')}`; Object.assign(n, rest, {sent_date: iso(r.sent_date), due_date: iso(r.due_date), name: `${r.agency} ${r.number}${r.subject ? ' — ' + r.subject : ''}`}); }
+  else if (tab === 'complaint') { if (!schema.complaint_states.includes(r.state)) return {reject: 'state must be one of: ' + schema.complaint_states.join(', ')}; id ||= `complaint:${slug(r.recipient)}:${r.case_number || sha(String(r.subject || source)).slice(0, 12)}`; Object.assign(n, rest, {filed_date: iso(r.filed_date), reply_date: iso(r.reply_date), name: `${r.recipient}${r.case_number ? ' ' + r.case_number : ''}${r.subject ? ' — ' + r.subject : ''}`}); }
+  else if (tab === 'event') { id ||= `event:${slug(r.body || 'napa')}:${iso(date)}:${r.item ? slug(r.item) : sha(r.title).slice(0, 12)}`; Object.assign(n, rest, {name: r.title}); }
+  else if (tab === 'fact') { if (!quote && (r.type || 'fact') === 'fact') return {reject: 'missing quote'}; id ||= 'fact:' + sha(source + (quote || r.text)).slice(0, 16); Object.assign(n, rest); for (const a of splitLinks(about)) link(id, 'about', a.to); }
+  for (const l of splitLinks(links)) link(id, l.relation, l.to);
+  return {id, nodes: [finishNode({id, ...n})], edges, aliases: []};
+}
