@@ -105,15 +105,23 @@ export async function addRows({tab, author, session, rows}) {
   return {report: await l.finish({by: author + '/' + session, rejected: results.filter(x => x.status === 'rejected').slice(0, 100)}), results};
 }
 // The agents write rows in one shared Google Sheet, one tab for each record type. Each call loads what was added since the last one.
+// `source` reads the sheet: tabs() gives its tab names, rows(tab, from) gives up to 2,000 [row number, row] pairs from that row on.
 let running;
-export const intake = () => running ||= takeSheet(process.env.INTAKE_SHEET).finally(() => running = null);
-async function takeSheet(sheet) {
-  const get = async p => { const r = await fetch(`https://docs.google.com/spreadsheets/d/${sheet}/${p}`); if (!r.ok) throw Object.assign(new Error(r.status === 401 ? 'The sheet cannot be viewed yet. Share it so anyone with the link can view.' : `Google Sheets answered ${r.status} for ${p}`), {status: 502}); return r.text(); };
-  const tabs = [...(await get('htmlview')).matchAll(/name: "([a-z]+)".*?gid=(\d+)/g)].filter(([, t]) => schema.tabs[t]), order = Object.keys(schema.tabs), out = {};
-  for (const [, tab, gid] of tabs.sort((a, b) => order.indexOf(a[1]) - order.indexOf(b[1]))) {
-    const cursor = db.collection('intake').doc(tab), from = (await cursor.get()).data()?.next || 2, slice = r => get(`export?format=csv&gid=${gid}&range=${r}`);
-    const [head, body] = await Promise.all([slice('1:1'), slice(`${from - 1}:${from + 1999}`)]), found = [];
-    let row = from - 1; for await (const r of csv([head.trimEnd() + '\n' + body])) { if (row >= from && Object.values(r).some(Boolean)) found.push([row, r]); row++; } // the row before is read too: Google answers a range that starts past the end with the whole sheet
+export const intake = (source = byLink(process.env.INTAKE_SHEET)) => running ||= takeIn(source).finally(() => running = null);
+function byLink(sheet) {
+  const gid = {}, get = async p => { const r = await fetch(`https://docs.google.com/spreadsheets/d/${sheet}/${p}`); if (!r.ok) throw Object.assign(new Error(r.status === 401 ? 'This sheet is not open to anyone with the link, so its rows are taken in on the hourly run instead.' : `Google Sheets answered ${r.status} for ${p}`), {status: 502}); return r.text(); };
+  return {
+    async tabs() { return [...(await get('htmlview')).matchAll(/name: "([a-z]+)".*?gid=(\d+)/g)].map(([, t, g]) => (gid[t] = g, t)); },
+    async rows(tab, from) {
+      const [head, body] = await Promise.all(['1:1', `${from - 1}:${from + 1999}`].map(r => get(`export?format=csv&gid=${gid[tab]}&range=${r}`))), found = [];
+      let row = from - 1; for await (const r of csv([head.trimEnd() + '\n' + body])) { if (row >= from && Object.values(r).some(Boolean)) found.push([row, r]); row++; } // the row before is read too: Google answers a range that starts past the end with the whole sheet
+      return found;
+    }};
+}
+async function takeIn(source) {
+  const named = await source.tabs(), out = {};
+  for (const tab of Object.keys(schema.tabs).filter(t => named.includes(t))) {
+    const cursor = db.collection('intake').doc(tab), from = (await cursor.get()).data()?.next || 2, found = await source.rows(tab, from);
     if (!found.length) { out[tab] = {next_row: from, loaded: 0}; continue; }
     const at = new Date().toISOString(), batch = `sheet-${tab}-${at.replace(/\D/g, '')}`, l = loader({batch, at, commit: true, visibility: 'public'}), next = found.at(-1)[0] + 1; l.count.rows = found.length;
     const results = await l.flush(found.map(([row, r]) => { const x = rowToRecords(tab, r, {author: r.author || 'unnamed', session: r.session, batch, at, row, visibility: 'public'}); return {row, recs: x.reject ? [] : [x], reject: x.reject}; }));

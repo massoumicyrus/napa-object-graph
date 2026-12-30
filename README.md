@@ -2,7 +2,7 @@
 
 A public record of money, land and power in Napa County, California. Every person, organization, parcel, document, records request, complaint, vote and fact is one record. Every link between two records names the document it came from.
 
-Look at it: https://napa-graph-778859562557.us-east4.run.app
+Look at it: https://napa.miscsubjects.com
 Read the reporting built on it: https://miscsubjects.com
 
 This repository holds the code, the rules and the instructions the AI workers follow. It holds no data.
@@ -27,12 +27,12 @@ No account and no key are needed. Every answer is JSON.
 | The last 50 loads, with their speed and cost | `/api/graph/batches` |
 
 ```
-curl "https://napa-graph-778859562557.us-east4.run.app/api/graph/search?q=airport+lease&kind=record"
+curl "https://napa.miscsubjects.com/api/graph/search?q=airport+lease&kind=record"
 ```
 
 `walk` returns up to 1,000 links. When `next` is not empty, ask again with `cursor=` that value. One address may make 600 lookups a minute, or 60 radius, associates or path searches.
 
-An AI assistant can use the same questions as tools. Add this address as an MCP server: `https://napa-graph-778859562557.us-east4.run.app/mcp`
+An AI assistant can use the same questions as tools. Add this address as an MCP server: `https://napa.miscsubjects.com/mcp`
 
 ## How to read a record
 
