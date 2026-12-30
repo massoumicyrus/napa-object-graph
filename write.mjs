@@ -108,7 +108,7 @@ export async function addRows({tab, author, session, rows}) {
 let running;
 export const intake = () => running ||= takeSheet(process.env.INTAKE_SHEET).finally(() => running = null);
 async function takeSheet(sheet) {
-  const get = async p => { const r = await fetch(`https://docs.google.com/spreadsheets/d/${sheet}/${p}`); if (!r.ok) throw new Error(`Google Sheets answered ${r.status} for ${p}`); return r.text(); };
+  const get = async p => { const r = await fetch(`https://docs.google.com/spreadsheets/d/${sheet}/${p}`); if (!r.ok) throw Object.assign(new Error(r.status === 401 ? 'The sheet cannot be viewed yet. Share it so anyone with the link can view.' : `Google Sheets answered ${r.status} for ${p}`), {status: 502}); return r.text(); };
   const tabs = [...(await get('htmlview')).matchAll(/name: "([a-z]+)".*?gid=(\d+)/g)].filter(([, t]) => schema.tabs[t]), order = Object.keys(schema.tabs), out = {};
   for (const [, tab, gid] of tabs.sort((a, b) => order.indexOf(a[1]) - order.indexOf(b[1]))) {
     const cursor = db.collection('intake').doc(tab), from = (await cursor.get()).data()?.next || 2, slice = r => get(`export?format=csv&gid=${gid}&range=${r}`);
