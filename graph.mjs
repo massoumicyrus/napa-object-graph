@@ -28,8 +28,8 @@ export async function links(id, {limit = 200, after, relation, kinds, held} = {}
   return {links: out.slice(0, limit).map(({_k, ...e}) => e), next};
 }
 export async function object(id, {held} = {}) {
-  const n = await resolve(id, held), kinds = Object.keys(schema.kinds), by = await Promise.all(kinds.map(k => degree(n.id, held, k)));
-  return {object: {...show(n), degree: by.reduce((a, b) => a + b, 0), links_by_kind: Object.fromEntries(kinds.map((k, i) => [k, by[i]]).filter(([, v]) => v))}};
+  const n = await resolve(id, held), kinds = Object.keys(schema.kinds), [twins, ...by] = await Promise.all([n.joined ? db.getAll(...n.joined.map(j => db.collection('joined').doc(key(j.id)))) : [], ...kinds.map(k => degree(n.id, held, k))]);
+  return {object: {...show(n), ...(twins.length && {joined_records: twins.filter(d => d.exists).map(d => show(d.data()))}), degree: by.reduce((a, b) => a + b, 0), links_by_kind: Object.fromEntries(kinds.map((k, i) => [k, by[i]]).filter(([, v]) => v))}};
 }
 // The record, everything linked to it, and other records filed under exactly the same name (listed apart, never merged).
 export async function walk(id, {depth = 1, limit = 200, after, relation, kinds, held} = {}) {

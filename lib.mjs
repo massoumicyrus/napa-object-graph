@@ -49,6 +49,7 @@ export function finishNode(n) {
   n = clean(n); n.kind ||= kind(n.type); n.type ||= n.kind; n.visibility ||= 'public';
   n.name = String((n.name !== n.id && n.name) || n.title || n.subject || n.text || n.id).slice(0, 300);
   for (const f of ['lat', 'lon', 'acres']) if (typeof n[f] === 'string') n[f] = Number(n[f].replace(/,/g, ''));
+  if (n.conflicts && !(n.conflicts = n.conflicts.filter(c => JSON.stringify(c.value) !== JSON.stringify(n[c.field]))).length) delete n.conflicts; // only values that really differ
   n.names = [...new Set([...(n.names || []), ...(n.kind === 'person' || n.kind === 'organization' ? [n.name] : [])].map(nameKey).filter(Boolean))].slice(0, 40);
   if (!n.names.length) delete n.names;
   n.nw = words([n.name, ...(n.names || []), n.id].join(' '), 60);

@@ -2,13 +2,27 @@
 // Rules: ids are matched exactly or through an explicit alias, never by name. A record already present is only filled in;
 // a differing value is kept in `conflicts`. Links whose two ends do not exist are refused with a reason.
 // A load that awaits review writes to held_nodes and held_edges only; the public never reads those until release.mjs moves them.
+import {FieldValue} from '@google-cloud/firestore';
 import {db, col} from './db.mjs';
 import {key, edgeKey, finishNode, rowToRecords, apn, csv, schema} from './lib.mjs';
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const own = new Set(['src', 'locator', 'quote', 'date', 'evidence', 'by', 'batch', 'sheet_row', 'at', 'visibility', 'nw', 'tw', 'names', 'geohash', 'kind', 'type', 'id', 'conflicts', 'name']);
+const own = new Set(['src', 'locator', 'quote', 'date', 'evidence', 'by', 'batch', 'sheet_row', 'at', 'visibility', 'nw', 'tw', 'names', 'geohash', 'kind', 'type', 'id', 'conflicts', 'name', 'joined']);
 
-export function loader({batch, at, commit, visibility}) {
+// What `n` adds to the record `old`: empty fields are filled, a differing value goes to `conflicts`, a newer state replaces the older one.
+function fill(old, n, batch) {
+  const add = {}, clash = [], newer = ['request', 'complaint'].includes(n.kind) && String(n.as_of || '') > String(old.as_of || '');
+  for (const [k, v] of Object.entries(n)) if (!own.has(k)) { if (old[k] === undefined || newer) { if (!same(old[k], v)) add[k] = v; } else if (!same(old[k], v)) clash.push({field: k, value: v, src: n.src, by: n.by, batch}); }
+  for (const k of ['date', 'locator', 'quote']) if (old[k] === undefined && n[k] !== undefined) add[k] = n[k];
+  if (old.name === old.id && n.name !== n.id) add.name = n.name; // a printed name replaces a bare id
+  const names = [...new Set([...(old.names || []), ...(n.names || [])])]; if (names.length > (old.names || []).length) add.names = names;
+  const fresher = clash.filter(c => !(old.conflicts || []).some(x => x.field === c.field && same(x.value, c.value)));
+  if (fresher.length) add.conflicts = [...(old.conflicts || []), ...fresher].slice(-40);
+  if (newer && old.state && add.state) add.states = [...(old.states || []), {state: old.state, as_of: old.as_of || null}];
+  return add;
+}
+
+export function loader({batch, at, commit, visibility, join: may}) {
   const hide = visibility === 'private';
   const known = new Map(); // id -> {id, kind, name, held, data} or null; ids are resolved through explicit aliases only
   // `full` reads the whole record, for records about to be written; the two ends of a link need only kind and name.
@@ -19,7 +33,7 @@ export function loader({batch, at, commit, visibility}) {
     const again = [];
     ids.forEach((id, i) => {
       const d = hide && held[i].exists ? held[i].data() : pub[i].exists ? pub[i].data() : held[i].exists ? held[i].data() : null;
-      if (al[i].exists) { again.push(al[i].data().id); known.set(id, {to: al[i].data().id}); }
+      if (al[i].exists) { again.push(al[i].data().id); known.set(id, {to: al[i].data().id, live: pub[i].exists}); }
       else known.set(id, d && {id, kind: d.kind, name: d.name, held: !pub[i].exists, data: full ? d : undefined});
     });
     if (again.length) await lookup(again, full);
@@ -34,7 +48,7 @@ export function loader({batch, at, commit, visibility}) {
   const put = (n, held) => dirty.set(n.id, {n, held, fresh: !!dirty.get(n.id)?.fresh});
 
   async function flush(rows) {
-    const results = [], links = [];
+    const results = [], links = [], joins = [];
     const pick = f => rows.flatMap(r => r.recs.flatMap(f));
     await lookup(pick(x => x.nodes.map(n => n.id)), true);
     await lookup(pick(x => [...x.edges.flatMap(e => [e.from, e.to]), ...x.aliases.flatMap(a => [a.alias, a.id])]));
@@ -47,20 +61,17 @@ export function loader({batch, at, commit, visibility}) {
         const old = find(n.id);
         if (!old || old.held && !hide && n.visibility !== 'private') { fresh = true; // a public load never opens a record that awaits review; it adds a public one beside it
           count.nodes++; const held = n.visibility === 'private'; put(n, held); dirty.get(n.id).fresh = true; known.set(n.id, {id: n.id, kind: n.kind, name: n.name, held, data: n}); continue; }
-        const add = {}, clash = [], newer = ['request', 'complaint'].includes(n.kind) && String(n.as_of || '') > String(old.data.as_of || '');
-        for (const [k, v] of Object.entries(n)) if (!own.has(k)) { if (old.data[k] === undefined || newer) { if (!same(old.data[k], v)) add[k] = v; } else if (!same(old.data[k], v)) clash.push({field: k, value: v, src: n.src, by: n.by, batch}); }
-        for (const k of ['date', 'locator', 'quote']) if (old.data[k] === undefined && n[k] !== undefined) add[k] = n[k];
-        if (old.data.name === old.id && n.name !== n.id) add.name = n.name; // a printed name replaces a bare id
-        const names = [...new Set([...(old.data.names || []), ...(n.names || [])])]; if (names.length > (old.data.names || []).length) add.names = names;
-        const fresher = clash.filter(c => !(old.data.conflicts || []).some(x => x.field === c.field && same(x.value, c.value)));
-        if (fresher.length) add.conflicts = [...(old.data.conflicts || []), ...fresher].slice(-40);
-        if (newer && old.data.state && add.state) add.states = [...(old.data.states || []), {state: old.data.state, as_of: old.data.as_of || null}];
+        const add = fill(old.data, n, batch);
         if (Object.keys(add).length) { fresh = true; count.filled++; const m = finishNode({...old.data, ...add, at, batch, batches: [...new Set([...(old.data.batches || [old.data.batch]), batch])].filter(Boolean)}); old.data = m; put(m, old.held || hide); }
       }
       for (const r of recs) for (const a of r.aliases) {
-        if (find(a.alias) && !known.get(a.alias)?.to) { notes.push('alias id is a live record: ' + a.alias); continue; }
-        if (!find(a.id)) { notes.push('alias target not found: ' + a.id); continue; }
-        id ||= a.alias; if (!known.get(a.alias)?.to) { fresh = true; count.aliases++; known.set(a.alias, {to: a.id}); if (commit) quiet(writer.create(col('aliases').doc(key(a.alias)), a)); }
+        const main = find(a.id), k = known.get(a.alias), live = k && (!k.to || k.live);
+        if (!main) { notes.push('alias target not found: ' + a.id); continue; }
+        if (main.id === a.alias) { notes.push('alias and record are the same: ' + a.alias); continue; }
+        if (live && !may) { notes.push('both are live records, joined only by a load whose proof was checked: ' + a.alias); continue; }
+        if (live && (main.held || k.held)) { notes.push('one of the two awaits review: ' + a.alias); continue; }
+        id ||= a.alias; if (k?.to && !live) continue;
+        fresh = true; count.aliases++; known.set(a.alias, {to: main.id}); if (live) joins.push(a); else if (commit) quiet(writer.create(col('aliases').doc(key(a.alias)), {...a, id: main.id}));
       }
       for (const r of recs) for (const e of r.edges) {
         if (e.from === e.to) continue;
@@ -80,10 +91,34 @@ export function loader({batch, at, commit, visibility}) {
     if (commit) {
       for (const {n, held, fresh} of dirty.values()) quiet(fresh ? writer.create(col('nodes', held).doc(key(n.id)), n) : writer.set(col('nodes', held).doc(key(n.id)), n));
       for (const [ref, e] of links) quiet(writer.create(ref, e));
-      await writer.flush();
+      await writer.flush(); if (joins.length) await joinTwins(joins);
     }
     dirty.clear(); if (known.size > 1.5e6) known.clear();
     return results;
+  }
+  // Two records proven to be the same become one: the links of the second move to the first, and its own record is kept in `joined`.
+  // New copies are written before old ones are removed, so a run that stops halfway can be repeated.
+  async function joinTwins(joins) {
+    const twins = (await db.getAll(...joins.map(a => col('nodes').doc(key(a.alias))))).map(d => d.data()), ids = [...new Set(joins.map(a => real(a.alias)))];
+    const mains = new Map((await db.getAll(...ids.map(i => col('nodes').doc(key(i))))).map(d => [d.data().id, d.data()])), old = new Map(), moved = new Map(), between = {};
+    for (let i = 0; i < joins.length; i += 30) for (const s of await Promise.all([false, true].flatMap(h => ['from', 'to'].map(end => col('edges', h).where(end, 'in', joins.slice(i, i + 30).map(a => a.alias)).get())))) for (const d of s.docs) old.set(d.ref.path, d);
+    for (const d of old.values()) {
+      const e = d.data(), from = real(e.from), to = real(e.to); if (from === to) { (between[from] ||= []).push(e); continue; }
+      const k = edgeKey(from, e.relation, to), ref = d.ref.parent.doc(k), f = mains.get(from), t = mains.get(to), also = {src: e.src, by: e.by, locator: e.locator || null, batch: e.batch};
+      if (moved.has(ref.path)) { moved.get(ref.path).also.push(also); continue; }
+      moved.set(ref.path, {ref, also: [also], e: {...e, id: 'edge:' + k, from, to, ...(from !== e.from && {from_as: e.from}), ...(to !== e.to && {to_as: e.to}), ...(f && {fn: f.name.slice(0, 160), fk: f.kind}), ...(t && {tn: t.name.slice(0, 160), tk: t.kind})}});
+    }
+    const list = [...moved.values()]; for (let i = 0; i < list.length; i += 300) (await db.getAll(...list.slice(i, i + 300).map(x => x.ref))).forEach((d, j) => { const {ref, e, also} = list[i + j]; quiet(d.exists ? writer.update(ref, {also: FieldValue.arrayUnion(...also)}) : writer.create(ref, also[1] ? {...e, also: also.slice(1)} : e)); });
+    joins.forEach((a, i) => {
+      const id = real(a.alias), main = mains.get(id), twin = twins[i]; if (!twin) return;
+      quiet(writer.set(db.collection('joined').doc(key(a.alias)), {...twin, joined_to: id, ...(between[id] && {links: between[id]})}));
+      mains.set(id, finishNode({...main, ...fill(main, twin, batch), at, joined: [...(main.joined || []), ...(twin.joined || []), {id: a.alias, basis: a.basis, src: a.src, by: a.by}].filter((x, n, all) => all.findIndex(y => y.id === x.id) === n)}));
+    });
+    await writer.flush();
+    joins.forEach(a => quiet(writer.set(col('aliases').doc(key(a.alias)), {...a, id: real(a.alias)}))); for (const m of mains.values()) if (!known.get(m.id)?.to) quiet(writer.set(col('nodes').doc(key(m.id)), m));
+    await writer.flush();
+    joins.forEach(a => quiet(writer.delete(col('nodes').doc(key(a.alias))))); for (const d of old.values()) quiet(writer.delete(d.ref));
+    await writer.flush(); for (const m of mains.values()) known.delete(m.id); count.joined = (count.joined || 0) + joins.length; count.links_moved = (count.links_moved || 0) + moved.size;
   }
   const started = Date.now();
   async function finish(extra = {}) {

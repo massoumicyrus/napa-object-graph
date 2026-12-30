@@ -40,6 +40,7 @@ An AI assistant can use the same questions as tools. Add this address as an MCP 
 - `evidence` is one of: documented, estimated, verified_absent, contradicted, unresolved.
 - `conflicts` lists every place where another source gives a different value. Both values are kept.
 - `same_name` lists other records filed under exactly the same name. They are not confirmed to be the same person or body. Records are joined only when a document or an official number proves it.
+- `joined` lists the records that were joined into this one, each with its proof. `joined_records` shows them as they were. Their old addresses still work.
 - `by` names the worker, usually an AI, that added the record.
 
 The agents hand in rows in one shared Google Sheet, one tab for each kind of record. `/api/graph/intake` loads the rows added since the last call and lists every refused row with the reason. Rows sent to `/api/graph/rows` with a key wait until they are released; `awaiting_review` in `/api/graph/totals` is how many are waiting.
