@@ -96,12 +96,12 @@ async function run(a, why, messages = []) {
   };
   try {
     if (!engine) throw Error('no such company'); if (!READY[engine.id]) throw Error(engine.needs || `${engine.name} cannot be reached`);
-    for (let turn = 1, slips = 0; turn <= (a.steps || 12); turn++) {
+    for (let turn = 1, slips = 0, silent = 0; turn <= (a.steps || 12); turn++) {
       if (engine.metered && spent + cost >= (a.dollars || 0)) throw Error(`the ${a.dollars || 0} dollars for today are used up`);
       for (const m of talkers.slice(2, -5)) if (m.role === 'user') m.content = cut(m.content, 2500); // older answers are kept short
       const r = await engine.ask(talkers); cost += r.cost; tokens += r.tokens; const said = read(r.text); talkers.push({role: 'assistant', content: r.text});
       if (!said) { steps.push({turn, said: cut(r.text, 4000)}); if (++slips > 2) throw Error('it did not answer in the form the program can read'); talkers.push({role: 'user', content: 'That was not one JSON object. Answer again.'}); continue; }
-      const acts = [said.do].flat().filter(Boolean); if (!acts.length) { note = String(said.note || ''); steps.push({turn, note}); break; }
+      const acts = [said.do].flat().filter(Boolean); if (!acts.length) { note = String(said.note || ''); steps.push({turn, note}); if (!messages.length || steps.some(x => x.act?.tool === 'answer' && x.gave === 'sent')) break; if (++silent > 1) throw Error('it finished twice without an answer'); talkers.push({role: 'user', content: `You have not answered ${messages.at(-1).from} yet, and nobody sees your note. Use the tool "answer".`}); continue; }
       const gave = []; for (const act of acts.slice(0, 6)) { let got; try { got = can.includes(act.tool) ? await DO[act.tool](act) : `there is no tool ${act.tool}`; } catch (e) { got = 'did not work: ' + e.message; } gave.push({tool: act.tool, gave: cut(String(got), 9000)}); steps.push({turn, act, gave: cut(String(got), 1500)}); }
       talkers.push({role: 'user', content: JSON.stringify(gave) + (turn === (a.steps || 12) - 1 ? '\nThis is your last turn. Hand in what you have.' : '')}); await record({state: 'working'});
       if (turn === (a.steps || 12)) note = `Used all its ${turn} steps` + (made.length ? '' : ' and handed in nothing');
