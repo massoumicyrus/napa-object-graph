@@ -152,7 +152,7 @@ export async function addRows({tab, author, session, rows}) {
   const at = new Date().toISOString(), batch = `rows-${at.replace(/\D/g, '')}`, l = loader({batch, at, commit: true, visibility: 'private'});
   l.count.rows = rows.length;
   const results = await l.flush(rows.map((r, i) => { const x = rowToRecords(r.record_type || tab, r, {author, session, batch, at, row: i + 1, visibility: 'private'}); return {row: i + 1, recs: x.reject ? [] : [x], reject: x.reject}; }));
-  return {report: await l.finish({by: author + '/' + session, rejected: results.filter(x => x.status === 'rejected').slice(0, 100)}), results};
+  return {report: await l.finish({by: author + '/' + session, refused: results.filter(x => x.status === 'rejected').slice(0, 100)}), results};
 }
 // The agents write rows in one shared Google Sheet, one tab for each record type. Each call loads what was added since the last one.
 // `source` reads the sheet: tabs() gives its tab names, rows(tab, from) gives up to 2,000 [row number, row] pairs from that row on.
@@ -177,7 +177,7 @@ async function takeIn(source) {
     if (!found.length) break;
     const at = new Date().toISOString(), batch = `sheet-${tab}-${at.replace(/\D/g, '')}`, l = loader({batch, at, commit: true, visibility: 'public'}), next = rows.length ? rows.at(-1)[0] + 1 : from; l.count.rows = found.length;
     const results = await l.flush(found.map(([row, r]) => { const x = rowToRecords(tab, r, {author: r.author || 'unnamed', session: r.session, batch, at, row, visibility: 'public'}); return {row, recs: x.reject ? [] : [x], reject: x.reject}; }));
-    const rejected = results.filter(x => x.status === 'rejected').map(({row, reason}) => ({row, reason})), report = await l.finish({by: 'sheet/' + tab, rejected: rejected.slice(0, 200)});
+    const rejected = results.filter(x => x.status === 'rejected').map(({row, reason}) => ({row, reason})), report = await l.finish({by: 'sheet/' + tab, refused: rejected.slice(0, 1000)});
     const late = new Set(results.filter(x => / not found/.test(x.reason)).map(x => x.row)), again = found.filter(([row]) => late.has(row)).slice(-600);
     await cursor.set({next, at, waiting: JSON.stringify(again)});
     Object.assign(sum, {next_row: next, loaded: sum.loaded + report.accepted, already_there: sum.already_there + report.already, waiting: again.length, rejected: [...sum.rejected.filter(x => !found.some(([row]) => row === x.row)), ...rejected]});

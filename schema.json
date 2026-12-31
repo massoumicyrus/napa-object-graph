@@ -15,7 +15,7 @@
   "tabs": {
     "person":       {"columns": ["id", "name", "role", "organization_id"], "required": ["name", "source"], "id": "person:<first-last>"},
     "organization": {"columns": ["id", "name", "type", "registry_id", "domain", "address"], "required": ["name", "source"], "id": "organization:<slug>"},
-    "parcel":       {"columns": ["id", "apn", "name", "address", "acres", "lat", "lon", "coord_source"], "required": ["apn", "source"], "id": "parcel:<xxx-xxx-xxx>"},
+    "parcel": {"columns": ["id", "apn", "name", "address", "acres", "lat", "lon", "coord_source"], "required": ["source"], "id": "parcel:<xxx-xxx-xxx>, or parcel:<address> where the source prints no APN", "anchor": ["apn", "address", "id"]},
     "record":       {"columns": ["id", "type", "title", "agency", "number", "url", "sha256", "pages"], "required": ["title", "source"], "id": "doc:<sha256> | permit:<agency>:<number> | record:<16 hex of source+title>"},
     "request":      {"columns": ["id", "agency", "number", "subject", "sent_date", "due_date", "state", "productions", "last_update"], "required": ["agency", "number", "state", "source"], "id": "request:<agency>:<number>"},
     "complaint":    {"columns": ["id", "recipient", "channel", "case_number", "subject", "filed_date", "state", "reply_date", "last_update"], "required": ["recipient", "state", "source"], "id": "complaint:<recipient>:<case number or 12 hex of subject>"},

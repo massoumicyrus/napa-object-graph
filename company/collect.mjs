@@ -9,7 +9,7 @@ const workroom = new Firestore({projectId: process.env.WORKROOM_PROJECT, databas
 for (const owner of await workroom.collection('owners').listDocuments()) for (const room of (await owner.collection('rooms').where('type', '==', 'team').get()).docs.filter(r => r.get('title').startsWith('Napa '))) {
   for (const m of (await room.ref.collection('messages').where('at', '>', since).get()).docs.filter(m => m.get('role') !== 'user' && !m.get('lead'))) for (const [, json] of m.get('text').matchAll(/^ROWS (\{.*\})\s*$/gm)) {
     const author = m.get('name').replace(/^@/, '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-'), session = m.get('at').slice(0, 16) + '-' + author;
-    try { const {report} = await addRows({...JSON.parse(json), author, session}); console.log(room.get('title'), session, `${report.accepted} accepted, ${report.rejected.length} rejected`, JSON.stringify(report.reasons)); }
+    try { const {report} = await addRows({...JSON.parse(json), author, session}); console.log(room.get('title'), session, `${report.accepted} accepted, ${report.refused.length} rejected`, JSON.stringify(report.reasons)); }
     catch (e) { console.log(room.get('title'), session, 'not read: ' + e.message.slice(0, 200)); }
   }
 }
