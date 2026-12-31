@@ -21,6 +21,7 @@ export const tools = {
   totals: ['How many records and links there are.', {}, () => g.totals()],
   guard: ['Everything a model or program tried to delete, hide, black out or cut short, who it was, and when. All of it was put back.', {id: 'optional record id', limit: 'up to 500'}, a => g.guard({limit: num(a.limit, 100, 500), id: a.id})],
   batches: ['The last 50 loads: rows, speed and cost.', {}, () => g.batches()],
+  newsroom: ['Who is at work in the newsroom, its stories and the latest changes to the code.', {}, () => g.newsroom()],
   schema: ['Record kinds, columns and rules.', {}, async () => schema],
 };
 const hash = Buffer.from(process.env.KEY_SHA256 || '', 'hex');
@@ -35,7 +36,7 @@ async function run(name, args, held) {
   return body;
 }
 const read = async (req, max) => { let s = 0; const b = []; for await (const c of req) { if ((s += c.length) > max) throw Object.assign(new Error('body too large'), {status: 413}); b.push(c); } return JSON.parse(Buffer.concat(b)); };
-const pages = {'/': ['index.html', 'text/html; charset=utf-8'], '/cytoscape.js': ['node_modules/cytoscape/dist/cytoscape.min.js', 'text/javascript'], '/rules': ['company/rules.md', 'text/plain; charset=utf-8'], '/laws': ['company/rules.md', 'text/plain; charset=utf-8']};
+const pages = {'/': ['index.html', 'text/html; charset=utf-8'], '/cytoscape.js': ['node_modules/cytoscape/dist/cytoscape.min.js', 'text/javascript'], '/rules': ['company/rules.md', 'text/plain; charset=utf-8'], '/laws': ['company/rules.md', 'text/plain; charset=utf-8'], '/newsroom.md': ['company/newsroom.md', 'text/plain; charset=utf-8']};
 for (const p of Object.values(pages)) p.push(readFileSync(new URL(p[0], import.meta.url)));
 
 export const server = http.createServer(async (req, res) => {

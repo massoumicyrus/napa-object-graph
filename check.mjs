@@ -29,6 +29,11 @@ assert.deepEqual(mend({kind: 'record', text: cutOrder}, {kind: 'record', text: o
 assert.deepEqual(mend({state: 'open', visibility: 'public'}, {state: 'closed', visibility: 'private'}, 't', 'x'), {fix: {visibility: 'public'}, earlier: [{field: 'state', value: 'open', until: 't', by: 'x'}], lost: [['visibility', 'hidden', 'private']]});
 const {db} = await import('./db.mjs'); assert.throws(() => db.doc('nodes/x').delete(), /Nothing is ever deleted/); assert.throws(() => db.batch().delete(db.doc('nodes/x')), /Nothing is ever deleted/);
 for (const m of readdirSync(new URL('./maps/', import.meta.url))) if (m !== 'shared.mjs') { const x = await import('./maps/' + m); assert.ok(x.name && x.sheet && x.author && typeof x.default === 'function', m); }
+// The newsroom: a story goes out only when its records print every name, number and date in it.
+const {faults} = await import('./newsroom.mjs'), deed = {name: 'Deed of trust', date: '2023-01-17', amount: 750000, text: 'George Altamura Sr. lends $750,000 to the company of Alfredo Pedroza'}, vote = {name: 'Resolution 2023-14', date: '2023-01-31', text: 'Motion by Alfredo Pedroza, seconded by Belia Ramos. Passed 3-2.'};
+const good = 'On January 17, 2023, George Altamura Sr. lent $750,000 to a company of Alfredo Pedroza, the deed of trust prints. On January 31, 2023, the Board passed Resolution 2023-14 by 3-2. Alfredo Pedroza made the motion, the minutes print. Still to establish: what the lender owned on the day of the vote.';
+assert.deepEqual(faults({headline: 'A loan, then a vote', text: good}, [deed, vote]), []); assert.equal(faults({headline: 'A loan, then a vote', text: good}, [deed]).length > 1, true);
+for (const [a, b] of [['$750,000', '$850,000'], ['January 31, 2023', 'January 30, 2023'], ['George Altamura', 'Peter Read'], ['lent', 'bribed him with']]) assert.equal(faults({headline: 'A loan, then a vote', text: good.replace(a, b)}, [deed, vote]).length > 0, true, b);
 if (process.env.BASE) {
   const get = async p => { const t = Date.now(), r = await fetch(process.env.BASE + p); return {status: r.status, ms: Date.now() - t, body: await r.json()}; };
   const w = await get('/api/graph/walk?id=organization:ole-health&depth=1&limit=1000'); assert.equal(w.status, 200); assert.ok(w.body.returned >= 125, 'OLE Health links: ' + w.body.returned);

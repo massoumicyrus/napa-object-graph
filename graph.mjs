@@ -116,6 +116,11 @@ export async function totals() {
   const [links, awaiting, raw, ...by] = await Promise.all([n(col('edges')), n(col('nodes', true)), n(db.collection('rows')), ...kinds.map(k => n(col('nodes').where('kind', '==', k)))]);
   return {records: by.reduce((a, b) => a + b, 0), links, raw_rows: raw, awaiting_review: awaiting, by_kind: Object.fromEntries(kinds.map((k, i) => [k, by[i]]))};
 }
+// What the newsroom's page shows. newsroom.mjs writes it every five minutes.
+export async function newsroom() {
+  const book = db.collection('newsroom'), [now, list, all] = await Promise.all([book.doc('now').get(), rows(book.orderBy('at', 'desc').limit(60)), totals()]);
+  return {...now.data(), stories: list.filter(s => s.headline).map(({print, ...s}) => s), totals: all};
+}
 export const batches = async () => ({batches: await rows(db.collection('batches').orderBy('at', 'desc').limit(50))});
 // Everything that was deleted, hidden, blacked out or cut short since the lock was put on (guard.mjs), newest first.
 export const guard = async ({limit = 100, id} = {}) => ({note: 'Each of these was put back as soon as it happened.', results: await rows((id ? db.collection('guard').where('id', '==', id) : db.collection('guard').orderBy('at', 'desc')).limit(limit))});
