@@ -94,14 +94,13 @@ Finished when: Cyrus changes a prompt on his phone, and the next story on the we
 
 ## E. The website
 
-State: in work, Claude Code, session “Newsroom website”
+State: built, not online, Claude Code, session “Newsroom website”
 
-1. Front page and story page of the newsroom in the style of Futurism, California Post and Newsweek.
-2. The cartoon pictures go.
-3. Each story has its own address.
-4. A search box for the graph.
+1. Put the new front page and story pages online (code: ~/napa-company/miscsubjects-site). Needs question 21.
+2. Check them live on a phone and on a desktop.
+3. The older articles that the newsroom links to still carry drawn vineyards: take the drawings out.
 
-Finished when: It holds up next to those three sites, on a phone and on a desktop.
+Finished when: It holds up next to Futurism, California Post and Newsweek, on a phone and on a desktop.
 
 ## F. Mail and social media
 
@@ -303,3 +302,11 @@ Work in ~/napa-company. Read CLAUDE.md first, then napa-graph/WORK.md. Do only p
    - Yes
    - No, only on my Mac
    - Until answered: It runs only on the Mac.
+
+### The website
+
+21. The new newsroom is built: front page, story pages, search, no cartoons. May it go online on miscsubjects.com/newsroom?
+   - Yes
+   - Show me first
+   - No
+   - Until answered: The old one stays online.
