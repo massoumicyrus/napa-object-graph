@@ -9,14 +9,14 @@ import {homedir} from 'node:os';
 
 const flat = s => String(s ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[‘’]/g, "'").toLowerCase();
 const MONTHS = 'January February March April May June July August September October November December'.split(' ');
-const PLAIN = new Set(('napa county counties california board supervisors supervisor city council state still commission district americans american canyon form schedule item court superior ' + MONTHS.join(' ') + ' monday tuesday wednesday thursday friday saturday sunday').toLowerCase().split(' '));
+const PLAIN = new Set(('napa county counties california board supervisors supervisor city council state still commission district americans american canyon form schedule item court superior fair political practices recorder assessor legislature senate assembly ' + MONTHS.join(' ') + ' monday tuesday wednesday thursday friday saturday sunday').toLowerCase().split(' '));
 // What in a story its records do not print. An empty list means every name, number and date was found.
 export function faults(s, records) {
   const out = [], said = `${s.headline}. ${s.text}`, printed = flat(JSON.stringify(records)), digits = printed.replace(/(\d),(?=\d{3})/g, '$1'), has = x => printed.includes(flat(x));
   const n = String(s.text).trim().split(/\s+/).length; if (n < 40 || n > 220) out.push(`${n} words, 60 to 180 are asked`);
   if (records.length < 2) out.push('stands on fewer than two records');
   let rest = said.replace(new RegExp(`\\b(${MONTHS.join('|')}) (\\d{1,2}), (\\d{4})\\b`, 'g'), (all, m, d, y) => { const mm = MONTHS.indexOf(m) + 1, two = x => String(x).padStart(2, '0'); if (![all, `${y}-${two(mm)}-${two(d)}`, `${mm}/${+d}/${y}`, `${two(mm)}/${two(d)}/${y}`, `${m.slice(0, 3)} ${+d}, ${y}`].some(has)) out.push(`no record prints ${all}`); return ' '; });
-  rest = rest.replace(/\$([\d.]+) (million|billion)/g, (all, x, u) => { if (!has(all) && !digits.includes(String(Math.round(x * (u === 'million' ? 1e6 : 1e9))))) out.push(`no record prints ${all}`); return ' '; });
+  rest = rest.replace(/\$([\d.]+) (million|billion)/g, (all, x, u) => { if (!has(all) && !has(`$${x}${u[0]}`) && !digits.includes(String(Math.round(x * (u === 'million' ? 1e6 : 1e9))))) out.push(`no record prints ${all}`); return ' '; });
   for (const [x] of rest.matchAll(/\d[\d,]*(?:\.\d+)?/g)) { const v = x.replace(/,/g, ''); if (v.length > 1 && !digits.includes(v) && !(v.endsWith('.00') && digits.includes(v.slice(0, -3)))) out.push(`no record prints ${x}`); }
   for (const line of rest.split(/(?<=[.!?:;]["”]?)\s+/)) for (const [w] of [...line.matchAll(/[\p{Lu}][\p{L}'’-]+/gu)].slice(/^["“]?\p{Lu}/u.test(line) ? 1 : 0)) { const v = flat(w).replace(/'s$|'$/, ''); if (v.length > 2 && !PLAIN.has(v) && !has(v)) out.push(`no record prints ${w}`); }
   for (const [w] of said.matchAll(/\b(brib\w+|corrupt\w*|fraud\w*|embezzl\w+|launder\w+|stole|theft|crimes?|criminals?|criminally|guilty|illegal\w*|kickbacks?|conspir\w+|extort\w+)\b/gi)) if (!has(w)) out.push(`no record prints the word ${w}`);
@@ -62,7 +62,7 @@ async function main() {
     await say('on the page', pacific(now));
   }
   // 3. Who is at work
-  const desk = [...new Set([...DESK.map(([n]) => n), ...lines.map(l => l.from)])].filter(n => n && n !== 'Cyrus').map(name => { const own = lines.filter(l => l.from === name), work = own.findLast(l => /^(taking|done|working on)\b/i.test(l.text)); return {name, role: DESK.find(([n]) => n === name)?.[1] || 'Desk', seen: own.length ? iso(own.at(-1).time) : undefined, line: work?.text.slice(0, 400), line_at: work && iso(work.time)}; });
+  const desk = [...new Set([...DESK.map(([n]) => n), ...lines.map(l => l.from)])].filter(n => n && n !== 'Cyrus').map(name => { const own = lines.filter(l => l.from === name), work = own.findLast(l => /^(taking|done|working on)\b/i.test(l.text)); return {name, role: DESK.find(([n]) => n === name)?.[1] || 'Desk', seen: own.length ? iso(own.at(-1).time) : undefined, line: work && (work.text.length > 700 ? work.text.slice(0, 700).replace(/\s+\S*$/, ' …') : work.text), line_at: work && iso(work.time)}; });
   const old = (await book.doc('now').get()).data() || {}, hour = new Date(Date.now() - 36e5).toISOString(), day = new Date(Date.now() - 864e5).toISOString();
   const code = await fetch('https://github.com/massoumicyrus/napa-object-graph/commits/main.atom', {signal: AbortSignal.timeout(20e3)}).then(r => r.text()).then(x => [...x.matchAll(/<entry>[\s\S]*?href="([^"]+)"[\s\S]*?<title>\s*([\s\S]*?)\s*<\/title>\s*<updated>([^<]+)/g)].slice(0, 8).map(([, url, title, at]) => ({url, at, title: title.replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')}))).catch(() => old.code);
   const added = (await db.collection('nodes').where('at', '>', day).count().get()).data().count;

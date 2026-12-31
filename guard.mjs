@@ -8,7 +8,7 @@ import {db, col} from './db.mjs';
 import {MASK, DEFENSE, DEFENSE_FIELD, wording, finishNode, key} from './lib.mjs';
 
 const worked = new Set(['nw', 'tw', 'geohash', 'at', 'as_of', 'last_update', 'observed', 'batch', 'sheet_row', 'released', 'fn', 'fk', 'tn', 'tk', 'earlier']); // worked out from the rest, or the time of the last look
-const books = /^(?:intake|batches|guard|objects|snapshot_test\w*)$/, masks = new RegExp(MASK.source, 'gi');
+const books = /^(?:intake|batches|guard|objects|newsroom|snapshot_test\w*)$/, masks = new RegExp(MASK.source, 'gi');
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), empty = v => v === undefined || v === null || v === '', map = v => v && typeof v === 'object' && !Array.isArray(v) && !v.toDate, spoken = s => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
 const json = v => { if (typeof v === 'string' && v[0] === '{') try { return JSON.parse(v); } catch {} };
 // [the value that must stand, [[field, what happened, the old words, what was written instead], ...]]
