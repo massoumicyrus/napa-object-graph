@@ -1,9 +1,8 @@
-// Napa Total Pull staging, tab "Staging": rows pulled from public portals. 
+// Napa Total Pull staging, tab "Staging": rows pulled from public portals. Street addresses go into `address`.
 import {sha, slug} from '../lib.mjs';
 import {parcels} from './shared.mjs';
 export const name = 'staging', sheet = '1Ud2uiKOSmjxU3gxI_Vsc12sbbWnTKrKpUInFm7uaDTs', author = 'Total pull fleet', session = '2026-11-23';
 const stamp = /^\d{4}-\d\d-\d\dT/, first = (s, re) => (String(s || '').match(re) || [])[1], part = (s, k) => first(s, new RegExp('(?:^|[|;]\\s*)' + k + '\\s*[:=]\\s*([^|;]*)', 'i'))?.trim();
-const noAddress = s => String(s || '').replace(/\|?\s*(addr|situs)\s*:[^|]*/gi, '').trim();
 const date = s => { const t = String(s || '').trim(), m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? `${m[3]}-${m[1].padStart(2, 0)}-${m[2].padStart(2, 0)}` : /^\d{4}(-\d\d(-\d\d)?)?/.test(t) ? t.slice(0, 10) : ''; };
 const money = s => s === undefined ? undefined : Number(String(s).replace(/[^0-9.-]/g, '')) || undefined;
 export const body = j => /City of Napa/i.test(j) ? 'city-of-napa' : slug(j) || 'napa-county';
@@ -13,7 +12,7 @@ export default r => {
   const moved = !stamp.test(r.intake_timestamp_utc) && stamp.test(r.status); // some lanes were pasted one column to the left
   const x = moved ? {text: [r.period_date, r.record_type].filter(Boolean).join(' | '), date: date(r.source), source: r.intake_timestamp_utc, at: r.local_original_path, amount: r.source_locator} : {text: r.record_type, date: date(r.period_date), source: r.source, at: r.source_locator, amount: '', state: r.status};
   if (!x.source && !x.text) return 'empty row';
-  x.text = noAddress(x.text); const filer = r.filer_entity.trim(), who = filer.replace(/\s*\([^)]*\)\s*$/, '') || r.jurisdiction, url = first(x.at, /(https?:\/\/[^\s|]+)/), cls = r.record_class;
+  x.text = String(x.text || '').trim(); const filer = r.filer_entity.trim(), who = filer.replace(/\s*\([^)]*\)\s*$/, '') || r.jurisdiction, url = first(x.at, /(https?:\/\/[^\s|]+)/), cls = r.record_class;
   const base = {source: x.source || r.lane, locator: x.at, date: x.date, url, names: who}, about = parcels(x.text);
   const filing = first(x.at, /FilingID (\d+)/);
   if (filing) {
@@ -40,8 +39,8 @@ export default r => {
     const tran = part(x.text, 'tran_id') || first(x.at, /Tran_ID (\S+)/), other = part(x.text, 'counterparty') || part(x.text.replace(/^.*?counterparty/, 'counterparty'), 'counterparty'), amount = money(part(x.text, 'amount')), committee = fppc && 'committee:fppc:' + fppc;
     if (tran || other) return [...committee ? [['organization', {...base, id: committee, type: 'committee', name: who, registry_id: 'FPPC ' + fppc}]] : [], ['fact', {...base, id: tran && `txn:${fppc || slug(who)}:${tran}`, type: 'campaign_transaction', text: `${who}, ${cls}: ${x.text}`, quote: x.text, names: committee ? other : who + '; ' + (other || ''), counterparty: other, amount, schedule: part(x.text, 'schedule') || first(x.text, /Schedule (\w+)/), about: committee}]];
   }
-  if (/PBES|Accela/.test(cls + x.source)) { const no = first(x.text, /^([A-Z0-9][\w-]+)\s*\|/); if (no) return [['record', {...base, id: 'permit:napa-county-pbes:' + no, type: 'permit', title: `${no} ${x.text.split(' | ')[1] || ''}: ${filer}`.slice(0, 280), agency: 'Napa County PBES', number: no, permit_state: part(x.text, 'detail-status'), links: about.replace(/parcel:/g, 'on_parcel>parcel:')}]]; }
-  if (cls === 'Assessor parcel') return [['parcel', {...base, apn: first(x.text, /APN ([\d-]+)/), acres: part(x.text.replace(/acres /, 'acres: '), 'acres'), land_use: first(x.text, /landuse (\w+)/), owner_on_roll: part(x.text, 'owner'), roll_date: x.date}]];
+  if (/PBES|Accela/.test(cls + x.source)) { const no = first(x.text, /^([A-Z0-9][\w-]+)\s*\|/); if (no) return [['record', {...base, id: 'permit:napa-county-pbes:' + no, type: 'permit', title: `${no} ${x.text.split(' | ')[1] || ''}: ${filer}`.slice(0, 280), agency: 'Napa County PBES', number: no, address: part(x.text, 'addr') || part(x.text, 'situs'), permit_state: part(x.text, 'detail-status'), links: about.replace(/parcel:/g, 'on_parcel>parcel:')}]]; }
+  if (cls === 'Assessor parcel') return [['parcel', {...base, apn: first(x.text, /APN ([\d-]+)/), address: part(x.text, 'situs') || part(x.text, 'addr'), acres: part(x.text.replace(/acres /, 'acres: '), 'acres'), land_use: first(x.text, /landuse (\w+)/), owner_on_roll: part(x.text, 'owner'), roll_date: x.date}]];
   const lda = first(url, /filing\/([0-9a-f-]{36})/); if (lda) return [['record', {...base, id: 'lda:' + lda, type: 'lobbying_filing', title: `${filer}: ${x.text}`.slice(0, 280), names: filer.replace(/ for /i, '; '), text: x.text, amount: money(part(x.text, 'income'))}]];
   const award = first(url, /usaspending\.gov\/award\/([^/?\s]+)/); if (award) return [['record', {...base, id: 'award:' + award, type: 'federal_award', title: `${filer}: ${x.text}`.slice(0, 280), text: x.text, amount: money(first(x.text, /amount \$?([\d,.]+)/))}]];
   const ca = first(x.at, /FILING_ID\s*=?\s*(\d+)/); if (ca) return [['record', {...base, id: 'calaccess:filing:' + ca, type: 'campaign_or_lobbying_filing', title: `${filer}: ${x.text}`.slice(0, 280), text: x.text, number: ca}]];
