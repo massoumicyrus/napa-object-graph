@@ -11,7 +11,7 @@ const known = new Set(Object.values(schema.legacy_types).flat());
 async function* pages(q) { let p = []; for await (const d of q.stream()) { p.push(d); if (p.length === 2000) { yield p; p = []; } } if (p.length) yield p; }
 for (const held of [false, true]) for await (const page of pages(col('nodes', held))) {
   for (const d of page) {
-    const n = d.data(), m = finishNode({...n, kind: known.has(n.type) ? kind(n.type) : n.kind}); count.records++; if (!held || !label.has(n.id)) label.set(n.id, [m.name.slice(0, 160), m.kind]);
+    const n = d.data(), m = finishNode({...n, kind: n.kind !== 'record' && n.kind || (known.has(n.type) ? kind(n.type) : n.kind)}); count.records++; if (!held || !label.has(n.id)) label.set(n.id, [m.name.slice(0, 160), m.kind]);
     if (JSON.stringify(Object.entries(m).sort()) !== JSON.stringify(Object.entries(n).sort())) { count.records_changed++; if (commit) change(d, n, m); }
   }
   if (commit) await w.flush();
