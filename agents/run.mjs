@@ -12,7 +12,7 @@ import {db, authClient} from '../db.mjs';
 import {faults} from '../newsroom.mjs';
 
 const {KEYS, CHANNEL, OWNER, BUCKET, FILES, OWNER_NAME = 'Cyrus'} = process.env, sh = promisify(execFile), agents = db.collection('agents'), work = db.collection('agent_work'), talk = db.collection('agent_talk'), runs = db.collection('agent_runs'), prompts = db.collection('agent_prompts');
-const VAULT = homedir() + '/.build-vault.env', vault = {...process.env, ...Object.fromEntries([...(existsSync(VAULT) ? readFileSync(VAULT, 'utf8') : '').matchAll(/^(?:export )?([A-Z0-9_]+)=["']?([^"'\n]+)/gm)].map(m => [m[1], m[2]]))};
+const VAULT = homedir() + '/.build-vault.env', vault = {...process.env, NVIDIA_API_KEY: JSON.parse(process.env.MODEL_KEYS || '{}').nvidia || process.env.NVIDIA_API_KEY, ...Object.fromEntries([...(existsSync(VAULT) ? readFileSync(VAULT, 'utf8') : '').matchAll(/^(?:export )?([A-Z0-9_]+)=["']?([^"'\n]+)/gm)].map(m => [m[1], m[2]]))};
 // What costs money beyond a plan the owner already has stays off until the owner allows it; then its name goes in here.
 const PAID = [];
 // The stop against endless loops: turns in one run, runs in one hour that were not started by the owner, and the shortest time a model can sleep.

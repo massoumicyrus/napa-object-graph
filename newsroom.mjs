@@ -1,11 +1,9 @@
-// The newsroom, run every five minutes. How it works: company/newsroom.md
+// The newsroom, run every five minutes by the service napa-agents (agents/server.mjs). How it works: company/newsroom.md
 //   GCLOUD=1 ROOM=<room id> WORKROOM_PROJECT=<project> SHEET=<sheet id> node newsroom.mjs [--commit]
-// 1. Carries lines between the tab "room" of the shared sheet and the Workroom channel, both ways.
+// 1. Carries lines between the tab "room" of the shared sheet and the Workroom channel, both ways, where WORKROOM_PROJECT is set.
 // 2. Looks up every name, number and date of a story marked "publish" in the records it stands on, then puts it on the page.
 // 3. Writes down who is at work, for the same page.
 import {createHash} from 'node:crypto';
-import {readFileSync} from 'node:fs';
-import {homedir} from 'node:os';
 
 const flat = s => String(s ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[‘’]/g, "'").toLowerCase();
 const MONTHS = 'January February March April May June July August September October November December'.split(' ');
@@ -28,15 +26,16 @@ const hash = x => createHash('sha256').update(x).digest('hex'), uuid = h => `${h
 const pacific = d => new Date(d).toLocaleString('sv-SE', {timeZone: 'America/Los_Angeles'}).slice(0, 16);
 const iso = t => { if (/Z$/.test(t)) return t; const d = new Date(String(t).trim().replace(' ', 'T') + ':00Z'); if (isNaN(d)) return null; for (const h of [7, 8]) { const u = new Date(+d + h * 36e5); if (pacific(u) === String(t).trim().slice(0, 16)) return u.toISOString(); } return d.toISOString(); };
 
-async function main() {
+export async function main() {
   const {db, authClient} = await import('./db.mjs'), {object, links, states} = await import('./graph.mjs'), {Firestore} = await import('@google-cloud/firestore');
-  const commit = process.argv.includes('--commit'), env = process.env, now = new Date().toISOString();
-  const door = readFileSync(homedir() + '/.build-vault.env', 'utf8').match(/^(?:export )?AIRUNNER_WEB_APP_URL=["']?([^"'\n]+)/m)[1];
-  const sheet = async (action, args) => { const r = await (await fetch(door, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({action, args: {sheet_id: env.SHEET, ...args}}), signal: AbortSignal.timeout(60e3)})).json(); if (!r.ok) throw new Error(action + ': ' + JSON.stringify(r).slice(0, 200)); return r; };
+  const env = process.env, commit = process.argv.includes('--commit') || !!env.K_SERVICE, now = new Date().toISOString();
+  const {sheet} = await import('./agents/sheet.mjs');
   const tab = async (name, last) => { const v = (await sheet('sheets_get', {tab: name, range: `${name}!A1:${last}3000`})).values, h = v.findIndex(r => r.some(Boolean)), head = v[h].map(String); return v.map((r, i) => ({row: i + 1, ...Object.fromEntries(head.map((k, j) => [k, String(r[j] ?? '').trim()]))})).slice(h + 1).filter(r => head.some(k => r[k])); };
   const book = db.collection('newsroom'), state = (await book.doc('state').get()).data() || {row: 0, at: '2026-12-31T00:00:00.000Z', back: []};
   // 1. The room
-  const lines = (await tab('room', 'D')).filter(l => l.text), workroom = new Firestore({projectId: env.WORKROOM_PROJECT, databaseId: 'agent-workroom', ignoreUndefinedProperties: true, ...(authClient && {authClient})});
+  const lines = (await tab('room', 'D')).filter(l => l.text);
+  if (env.WORKROOM_PROJECT) {
+  const workroom = new Firestore({projectId: env.WORKROOM_PROJECT, databaseId: 'agent-workroom', ignoreUndefinedProperties: true, ...(authClient && {authClient})});
   let room; for (const owner of await workroom.collection('owners').listDocuments()) { const r = await owner.collection('rooms').doc(env.ROOM).get(); if (r.exists) room = r.ref; }
   const fresh = lines.filter(l => l.row > state.row && !state.back.includes(hash(l.text))), typed = (await room.collection('messages').where('at', '>', state.at).orderBy('at').get()).docs.map(d => d.data()).filter(m => !m.row && !m.lead && m.text);
   console.log(`${lines.length} lines in the room, ${fresh.length} to the Workroom, ${typed.length} from it`);
@@ -44,6 +43,7 @@ async function main() {
     for (const [i, l] of fresh.entries()) { const at = new Date(Date.now() + i).toISOString(), text = (l.to && !/^all$/i.test(l.to) ? `To ${l.to}: ` : '') + l.text; await room.collection('messages').doc(uuid(hash(l.row + l.from + l.text))).create({role: 'participant', name: l.from || 'no name given', text, at, row: l.row}).catch(e => { if (e.code !== 6) throw e; }); await room.update({updatedAt: at, preview: text.slice(0, 220)}); }
     if (typed.length) await sheet('sheets_append_rows', {tab: 'room', rows: typed.map(m => [pacific(m.at), m.role === 'user' ? 'Cyrus' : m.name || m.role, 'all', m.text.slice(0, 9000)])});
     await book.doc('state').set({row: Math.max(state.row, ...lines.map(l => l.row)), at: typed.at(-1)?.at || state.at, back: [...state.back, ...typed.map(m => hash(m.text.slice(0, 9000).trim()))].slice(-500)});
+  }
   }
   // 2. The stories
   const stories = await tab('stories', 'J'), known = new Map((await book.where('story', '==', true).get()).docs.map(d => [d.id, d.data()]));

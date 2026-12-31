@@ -9,6 +9,8 @@ import {db, authClient} from '../db.mjs';
 import {once, told, teach, versions} from './run.mjs';
 import {takeIn} from './take-in.mjs';
 import {lawsPass} from './laws.mjs';
+import {bridge} from './bridge.mjs';
+import {main as newsroom} from '../newsroom.mjs';
 
 const {OWNER_HASH, BUCKET} = process.env, auth = authClient || new GoogleAuth({scopes: 'https://www.googleapis.com/auth/devstorage.read_only'}), page = readFileSync(new URL('page.html', import.meta.url));
 const agents = db.collection('agents'), now = () => new Date().toISOString(), rows = async q => (await q.get()).docs.map(d => ({...d.data(), id: d.id}));
@@ -35,11 +37,13 @@ const ACTS = {
   async versions({id}) { const old = (await rows(db.collection('agent_versions').where('agent', '==', id).limit(300))).filter(v => v.was?.prompt).map(v => ({at: v.at, by: v.by, text: v.was.prompt})).sort((a, b) => a.at < b.at ? 1 : -1); return {versions: [...(await versions(id)).slice(1), ...old].map(({at, by, text}) => ({at, by, text})).slice(0, 60)}; },
 };
 
-// The work that needs no model, every five minutes (Cloud Scheduler calls /clock). A call in between does nothing, so nothing runs twice at once.
-const JOBS = {'sheet to graph': takeIn, laws: lawsPass, models: once};
+// The plain work, without a model of its own: Cloud Scheduler calls /clock. Each piece starts again only after its own number of seconds, however often somebody calls.
+const JOBS = {room: [bridge, 50], 'sheet to graph': [takeIn, 290], newsroom: [newsroom, 290], laws: [lawsPass, 3300], models: [once, 50]};
 async function clock() {
-  const ref = db.collection('agent_clock').doc('jobs'), mine = await db.runTransaction(async t => { const d = (await t.get(ref)).data(); if (d && Date.now() - Date.parse(d.at) < 240e3) return false; t.set(ref, {at: now()}); return true; }); if (!mine) return {ok: true, already: true};
-  const out = {}; await Promise.all(Object.entries(JOBS).map(async ([name, job]) => { const t = Date.now(); try { out[name] = {done: await job() ?? true, seconds: (Date.now() - t) / 1000}; } catch (e) { console.error(JSON.stringify({severity: 'ERROR', message: `${name}: ${e.stack}`})); out[name] = {failed: e.message}; } }));
+  const out = {}; await Promise.all(Object.entries(JOBS).map(async ([name, [job, pause]]) => {
+    const ref = db.collection('agent_clock').doc('job ' + name), t = Date.now(), mine = await db.runTransaction(async x => { const d = (await x.get(ref)).data(); if (d && t - Date.parse(d.at) < pause * 1000) return false; x.set(ref, {at: now()}); return true; }); if (!mine) return;
+    try { out[name] = {done: await job() ?? true, seconds: (Date.now() - t) / 1000}; } catch (e) { console.error(JSON.stringify({severity: 'ERROR', message: `${name}: ${e.stack}`})); out[name] = {failed: e.message}; }
+  }));
   console.log(JSON.stringify({clock: out})); return {ok: true, ...out};
 }
 
