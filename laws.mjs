@@ -13,7 +13,7 @@ for (const name of ['nodes', 'edges']) for (const held of [false, true]) if (sin
 await Promise.all(Array.from({length: 10}, async () => {
   for (let q; (q = parts.pop());) for await (const d of q.stream()) {
     const o = d.data(), hits = []; count.read++;
-    for (const [path, v] of texts(o)) { const field = path.split('.').pop(), m = MASK.exec(v), n = DEFENSE.exec(v); if (m) hits.push(['mask', path, m[0], v.slice(Math.max(0, m.index - 150), m.index + 250)]); if (DEFENSE_FIELD.test(field)) hits.push(['field', path, field, v.slice(0, 400)]); else if (n) hits.push(['defense', path, n[0], v.slice(Math.max(0, n.index - 150), n.index + 250)]); }
+    for (const [path, v] of texts(o)) { const field = path.split('.').pop(), m = MASK.exec(v), n = DEFENSE.exec(v); if (m) hits.push(['mask', path, m[0], v.slice(Math.max(0, m.index - 150), m.index + 250)]); if (DEFENSE_FIELD.test(field)) hits.push(['field', path, field, v.slice(0, 400)]); else if (n && field !== 'quote' && !/^(?:source_content|agency_release_notice|portal_request|request_text|correspondence|email|letter|article|minutes|agenda)$/.test(o.type) && !/request_text|public_text|\.object$/.test(path)) hits.push(['defense', path, n[0], v.slice(Math.max(0, n.index - 150), n.index + 250)]); }
     if (!hits.length) continue; count[/edges/.test(d.ref.path) ? 'links' : 'records']++; if (hits.some(h => h[0] === 'mask')) count.masked++; if (hits.some(h => h[0] !== 'mask')) count.defense++;
     const line = JSON.stringify({doc: d.ref.path, id: o.id, type: o.type || o.relation, by: o.by, batch: o.batch, src: String(o.src || '').slice(0, 200), hits}); out ? out.write(line + '\n') : console.log(line);
   }
