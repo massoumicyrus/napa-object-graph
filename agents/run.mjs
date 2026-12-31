@@ -127,6 +127,8 @@ async function publish(w) {
   await db.collection('newsroom').doc(doc.id).set(doc); await work.doc(w.id).update({state: 'online', online: doc.at, problems: []}); log('online:', w.title);
 }
 
+export const MODELS = ENGINES.map(({id, company, name, pays, needs = 'It cannot be reached right now'}) => ({id, company, name, pays, needs}));
+
 // ---- The clock ----
 const HOST = process.env.K_SERVICE ? 'cloud' : 'mac', READY = {}, busy = new Map(); let list = [], seen = '', looked = 0, tested = 0, slackAt = existsSync(`${KEYS}/models.state`) ? readFileSync(`${KEYS}/models.state`, 'utf8') : String(Date.now() / 1000);
 // One program at a time works for a model, wherever it runs. If it dies, another one takes over after twelve minutes; a message stays open until it is answered.
@@ -150,10 +152,10 @@ async function listen() {
   if (fresh.length) { writeFileSync(`${KEYS}/models.state`, slackAt, {mode: 0o600}); seen = ''; }
 }
 async function look() {
-  if (Date.now() - tested > 300e3) { tested = Date.now(); await Promise.all(ENGINES.map(async e => { READY[e.id] = await e.ready().catch(() => false); })); await agents.doc('_engines_' + HOST).set({at: now(), slack: !!slackKey(), list: ENGINES.map(({id, company, name, pays, needs}) => ({id, company, name, pays, ready: READY[id], ...(!READY[id] && {needs: needs || 'It cannot be reached right now'})}))}); }
+  if (Date.now() - tested > 300e3) { tested = Date.now(); await Promise.all(ENGINES.map(async e => { READY[e.id] = await e.ready().catch(() => false); })); await agents.doc('_engines_' + HOST).set({at: now(), slack: !!slackKey(), can: {...READY}}); }
   const bell = (await agents.doc('_bell').get()).data() || {}, rung = bell.at !== seen; if (HOST === 'mac' && !rung && Date.now() - looked < 30e3) return; seen = bell.at; looked = Date.now();
   await listen().catch(e => log(e.message)); const docs = await rows(agents); list = docs.filter(a => a.id[0] !== '_' && !a.put_away);
-  const elsewhere = e => docs.some(d => d.id.startsWith('_engines_') && d.id !== '_engines_' + HOST && Date.now() - Date.parse(d.at) < 900e3 && d.list.find(x => x.id === e)?.ready), open = await rows(talk.where('open', '==', true)), asked = a => a.go && Date.now() - Date.parse(a.go) < 3600e3, past = open.length || list.some(a => a.on || asked(a)) ? await rows(runs.orderBy('at', 'desc').limit(300)) : [], since = new Date(Date.now() - 3600e3).toISOString();
+  const elsewhere = e => docs.some(d => d.id.startsWith('_engines_') && d.id !== '_engines_' + HOST && Date.now() - Date.parse(d.at) < 900e3 && d.can?.[e]), open = await rows(talk.where('open', '==', true)), asked = a => a.go && Date.now() - Date.parse(a.go) < 3600e3, past = open.length || list.some(a => a.on || asked(a)) ? await rows(runs.orderBy('at', 'desc').limit(300)) : [], since = new Date(Date.now() - 3600e3).toISOString();
   for (const a of list) {
     if (busy.has(a.id) || !READY[a.engine] && elsewhere(a.engine)) continue; const mine = open.filter(m => m.agent === a.id).sort((x, y) => x.at < y.at ? -1 : 1), owner = mine.some(m => m.from === OWNER_NAME), own = past.filter(r => r.agent === a.id), circle = own.filter(r => !r.owner && r.at > since).length >= RUNS, next = own.find(r => r.next)?.next || '';
     if (mine.length && (owner || !circle)) await start(a, mine.at(-1).via === 'slack' ? 'a message in Slack' : 'a message on the page', mine);

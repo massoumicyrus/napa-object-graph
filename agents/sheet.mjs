@@ -12,7 +12,10 @@ async function google(path, {method = 'GET', body} = {}) {
 const CLOUD = {
   sheets_list_tabs: async () => ({tabs: (await google('?fields=sheets.properties(title,gridProperties.rowCount)')).sheets.map(({properties: p}) => ({name: p.title, rows: p.gridProperties?.rowCount || 0}))}),
   sheets_get: async ({range}) => ({values: ((await google(`/values/${encodeURIComponent(range)}`)).values || []).map(r => r.map(v => String(v).replace(/^(\d{4}-\d\d-\d\d) (\d:)/, '$1 0$2')))}),
-  sheets_append_rows: ({tab, rows}) => google(`/values/${encodeURIComponent(tab)}!A1:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {method: 'POST', body: {values: rows.map(r => r.map(v => String(v).replace(/^'/, '')))}}),
+  sheets_append_rows: async ({tab, rows}) => { // under the last line that is filled: a tab may begin with an empty one, which Google alone would take for the end
+    const last = (await google(`/values/${encodeURIComponent(tab + '!A1:Z')}?fields=values`)).values?.length || 1;
+    return google(`/values/${encodeURIComponent(`${tab}!A${last}`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {method: 'POST', body: {values: rows.map(r => r.map(v => String(v).replace(/^'/, '')))}});
+  },
   sheets_set_range: ({range, values}) => google(`/values/${encodeURIComponent(range)}?valueInputOption=RAW`, {method: 'PUT', body: {values}}),
 };
 const mac = async (action, args) => {

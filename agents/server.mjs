@@ -6,7 +6,7 @@ import {createHash, timingSafeEqual} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {GoogleAuth} from 'google-auth-library';
 import {db, authClient} from '../db.mjs';
-import {once, told, teach, versions} from './run.mjs';
+import {once, told, teach, versions, MODELS} from './run.mjs';
 import {takeIn} from './take-in.mjs';
 import {lawsPass} from './laws.mjs';
 import {bridge} from './bridge.mjs';
@@ -18,7 +18,7 @@ const ring = async () => { await agents.doc('_bell').set({at: now()}, {merge: tr
 const owner = h => { const a = createHash('sha256').update(String(h || '').replace(/^Bearer\s+/i, '')).digest(), b = Buffer.from(OWNER_HASH || '', 'hex'); return a.length === b.length && timingSafeEqual(a, b); };
 const FIELDS = {name: 'string', engine: 'string', on: 'boolean', put_away: 'boolean'};
 // What each company can do, from the programs that reach it: one in the cloud, one on the Mac
-const engines = hosts => { const all = hosts.sort((a, b) => a.id < b.id ? -1 : 1), fresh = h => Date.now() - Date.parse(h.at) < 900e3, pick = id => { const each = all.map(h => ({h, e: h.list.find(e => e.id === id)})).filter(x => x.e), yes = each.find(x => x.e.ready && fresh(x.h)), slept = each.find(x => x.e.ready); return yes ? yes.e : slept ? {...slept.e, ready: false, needs: 'It runs on the Mac, and the Mac is asleep or off'} : each.at(-1).e; }; return [...new Set(all.flatMap(h => h.list.map(e => e.id)))].map(pick); };
+const engines = hosts => MODELS.map(m => { const can = hosts.filter(h => h.can?.[m.id]); return can.some(h => Date.now() - Date.parse(h.at) < 900e3) ? {...m, ready: true} : {...m, ready: false, ...(can.some(h => h.id === '_engines_mac') && {needs: 'It runs on the Mac, and the Mac is asleep or off'})}; });
 const clean = x => Object.fromEntries(Object.entries(x).filter(([k, v]) => typeof v === FIELDS[k] && v !== null));
 
 const ACTS = {
