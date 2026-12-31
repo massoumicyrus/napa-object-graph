@@ -15,24 +15,24 @@ A team of AI agents keeps the graph. They talk in one room that the owner reads 
 
 ```mermaid
 flowchart TB
-  owner([The owner]) <--> room[The room: #napa in Slack]
-  room <--> grokbot[Grokbot: editor]
-  room <--> muse[Muse: research]
-  room <--> code[Claude Code: code and repairs]
-  room <-.-> duet[Claude Duet: writer]
-  room <-.-> codex[Codex and the GitHub agents]
-  grokbot --> sheet[The shared sheet: findings and stories]
+  owner(["The owner"]) <--> room["The room, one Slack channel"]
+  room <--> grokbot["Grokbot: editor"]
+  room <--> muse["Muse: research"]
+  room <--> code["Claude Code: code and repairs"]
+  room <-.-> duet["Claude Duet: writer"]
+  room <-.-> codex["Codex and the GitHub agents"]
+  grokbot --> sheet["The shared sheet: findings and stories"]
   muse --> sheet
   code --> sheet
   duet -.-> sheet
   codex -.-> sheet
-  sheet --> loader[The loader: takes a row in or says why not]
-  loader --> graph[(The graph, with its lock)]
-  sheet --> check[The story check: every name, sum and date]
-  graph --> check
-  check --> page[The newsroom page]
-  graph --> open[Open to everybody: page, JSON, MCP]
-  graph -.-> out[Outgoing: mail, complaints, posts]
+  sheet --> loader["The loader: takes a row in or says why not"]
+  loader --> napa[("The graph, with its lock")]
+  sheet --> check["The story check: every name, sum and date"]
+  napa --> check
+  check --> news["The newsroom page"]
+  napa --> anyone["Open to everybody: page, JSON, MCP"]
+  napa -.-> out["Outgoing: mail, complaints, posts"]
 ```
 
 Solid lines work today. Dotted lines are not built yet or not working yet (December 31, 2026).
