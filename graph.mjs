@@ -14,7 +14,8 @@ export class NotFound extends Error {}
 export async function resolve(id, held) {
   for (let i = 0; i < 6; i++) {
     const k = key(id), [alias, ...nodes] = await db.getAll(col('aliases').doc(k), ...sides(held).map(h => col('nodes', h).doc(k)));
-    const n = nodes.findLast(d => d.exists); if (n) return n.data();
+    const n = nodes.findLast(d => d.exists)?.data(); if (n && !(n.joined_into && n.name === n.id)) return n;
+    if (n) { id = n.joined_into; continue; } // an old number without a name of its own opens the main record
     if (!alias.exists) { const row = await db.collection('rows').doc(k).get(); if (row.exists) return row.data(); break; } // a raw row of a workbook
     id = alias.data().id;
   }
@@ -31,7 +32,8 @@ export async function links(id, {limit = 200, after, relation, kinds, held} = {}
 }
 export async function object(id, {held} = {}) {
   const n = await resolve(id, held), ids = await family(n, held), kinds = Object.keys(schema.kinds), [twins, ...by] = await Promise.all([n.joined ? db.getAll(...n.joined.map(j => db.collection('joined').doc(key(j.id)))) : [], ...kinds.map(k => degree(ids, held, k))]);
-  return {object: {...show(n), ...(twins.length && {joined_records: twins.filter(d => d.exists).map(d => show(d.data()))}), degree: by.reduce((a, b) => a + b, 0), links_by_kind: Object.fromEntries(kinds.map((k, i) => [k, by[i]]).filter(([, v]) => v))}};
+  const old = id !== n.id && (await col('nodes').doc(key(id)).get()).data();
+  return {object: {...show(n), ...(old && {opened_from: show(old)}), ...(twins.length && {joined_records: twins.filter(d => d.exists).map(d => show(d.data()))}), degree: by.reduce((a, b) => a + b, 0), links_by_kind: Object.fromEntries(kinds.map((k, i) => [k, by[i]]).filter(([, v]) => v))}};
 }
 // The record, everything linked to it, and other records filed under exactly the same name (listed apart, never merged).
 export async function walk(id, {depth = 1, limit = 200, after, relation, kinds, held} = {}) {

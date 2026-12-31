@@ -64,15 +64,17 @@ const PRINTED = Object.entries({'parcel:': /(?<![\d-])(\d{3}-\d{3}-\d{3})(?:-\d{
 const ELSEWHERE = /\b(?:Sonoma|Solano|Marin|Contra Costa|Alameda|Lake|Mendocino|Yolo|Sacramento|San Mateo|San Francisco|Santa Clara|Monterey|Los Angeles|Placer) County\b/;
 export const printed = t => PRINTED.flatMap(([p, re]) => /^(recorded|court)/.test(p) && ELSEWHERE.test(t) && !/\bNapa County\b/.test(t) ? [] : [...new Set([...t.matchAll(re)].map(m => p + m[1]))]);
 
-// The laws of the graph (company/rules.md) at the one door every row passes: nothing masked, nothing argued for the defense, no writer that was shut out. What the source itself prints stands in `quote` and always passes.
+// The laws of the graph (company/rules.md) at the one door every row passes: nothing masked, no writer that was shut out, and a model that sends its own row is told when it argues for the defense. What the source itself prints stands in `quote` and always passes. No row of a sheet is refused for a phrase.
 export const MASK = /\[(?![^\]]*\b(?:citations?|emphasis|footnotes?|quotations?|quotes|signature)\b)[^\]\n]{0,80}\b(?:omitted|withheld|left out|masked|removed|redacted)\b[^\]\n]{0,60}\]|\[(?:private|requester|owner|personal|hidden)(?:'s)? ?(?:e-?mail|phone|(?:street |home )?address|link|name|details?|number|filename|url)?(?: (?:in|retained)[^\]\n]{0,50})?\]|\((?:own |home |street )?address (?:left out|omitted|withheld)\)/i;
 export const DEFENSE = /\b(?:do|does|did|would|can|could|is|are) ?(?:not|n't) (?:(?:by|on|in|of) (?:itself|themselves|its own|their own) |alone |necessarily |independently )?(?:prove[ns]?|establish(?:ed)?|imply|amount to)\b|\bcannot (?:by itself |alone )?(?:prove|establish)\b|\balone (?:does|do|is|are) not\b|\bnot (?:itself |in itself )?(?:proof|evidence) (?:of|that)\b(?! innocen)|\bno (?:evidence|proof|finding|indication) of (?:any )?(?:intent|wrongdoing|impropriety|misconduct|corruption|guilt|a crime|criminal|quid pro quo)|(?<!(?:defeats?|disproves?|rules? out|contradicts?) (?:the |any |an )?)\binnocent (?:explanation|until)|presum\w+ (?:of )?innocen|\b(?:may|might|could) (?:well )?be (?:entirely |perfectly )?(?:coincidental|a coincidence|legitimate|lawful|innocent|benign)\b|\bnot an? (?:accusation|allegation|finding) of\b(?! innocen)|\bbenefit of the doubt\b/i;
-export const DEFENSE_FIELD = /^(?:limits|against|defeating_record|best_defense|innocent_explanation|custodian_context|cuts_against|record_that_would_prove_defense|caveats?|disclaimer|what_it_does_not\w*)$/i;
-export function breach(r, by) {
+export const DEFENSE_FIELD = /^(?:best_defense|innocent_explanation|record_that_would_prove_defense|disclaimer|what_it_does_not\w*)$/i; // an invented defense and nothing else; `against`, `limits` and `defeating_record` hold facts
+// Only the text or note of a fact is a model's own wording. A document, a quotation, a name, a source and a label are printed: no program rewords them or takes them out (law 6).
+export const wording = (o, field) => o.kind === 'fact' && !/^(?:request_text|table_row)$/.test(o.type) && /^(?:text|note)$/.test(field);
+export function breach(r, by, direct) {
   if (schema.barred.includes(by)) return 'LAW 7: rows of ' + by + ' are not taken in';
   const own = Object.entries(r).filter(([k, v]) => typeof v === 'string' && !['quote', 'source', 'locator', 'url', 'basis'].includes(k)), q = String(r.quote || '').toLowerCase(), hit = (re, v) => { const m = re.exec(v)?.[0]; return m && !q.includes(m.toLowerCase()) && m; };
   for (const [k, v] of [...own, ['quote', String(r.quote || '')]]) { const m = k === 'quote' ? /omitted|withheld|left out/i.test(MASK.exec(v)?.[0]) && MASK.exec(v)[0] : hit(MASK, v); if (m) return `LAW 1: ${k} is masked, send the words the source prints: ${m}`; }
-  for (const [k, v] of own) { const m = DEFENSE_FIELD.test(k) ? k : ['text', 'note', 'title', 'name', 'type'].includes(k) && hit(DEFENSE, v); if (m) return `LAW 3: ${k} argues for the defense, say what the record shows, label it in evidence, and write what is missing as "Still to establish: ...": ${m}`; }
+  if (direct) for (const [k, v] of own) { const m = DEFENSE_FIELD.test(k) ? k : ['text', 'note'].includes(k) && hit(DEFENSE, v); if (m) return `LAW 3: ${k} argues for the defense. If a document prints these words, send them in quote. If not, say what the record shows, label it in evidence, and write what is missing as "Still to establish: ...": ${m}`; }
 }
 
 // One sheet row -> {nodes, edges, aliases, id} or {reject}. Every rejection says what is missing.
@@ -83,7 +85,7 @@ export function rowToRecords(tab, row, ctx = {}) {
   if (spec.anchor && !spec.anchor.some(c => r[c] !== undefined)) return {reject: 'needs one of: ' + spec.anchor.join(', ')};
   const by = [r.author || ctx.author, r.session || ctx.session].filter(Boolean).join('/') || 'unknown';
   const stamp = {src: String(r.source), locator: r.locator, quote: r.quote && String(r.quote), date: iso(r.date), evidence: r.evidence || 'documented', by, batch: ctx.batch, sheet_row: ctx.row, at: ctx.at};
-  const law = breach(tab === 'record' ? {...r, text: undefined} : r, by); if (law) return {reject: law}; // the text of a record is the document's own
+  const law = breach(tab === 'record' ? {...r, text: undefined} : r, by, ctx.direct); if (law) return {reject: law}; // the text of a record is the document's own
   if (tab === 'alias') return {id: r.alias_id, aliases: [{alias: r.alias_id, id: r.canonical_id, basis: r.basis, ...clean(stamp)}], nodes: [], edges: []};
   const edges = [], link = (from, relation, to, extra) => edges.push(clean({from, relation, to, ...stamp, quote: undefined, ...extra}));
   if (tab === 'edge') { link(r.from, slug(r.relation).replace(/-/g, '_'), r.to, {amount: r.amount === undefined ? undefined : Number(String(r.amount).replace(/[$,]/g, '')), note: r.note, quote: r.quote}); return {id: 'edge:' + edgeKey(r.from, edges[0].relation, r.to), nodes: [], edges, aliases: []}; }

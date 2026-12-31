@@ -133,7 +133,7 @@ export async function addRows({tab, author, session, rows}) {
   if (!author || !session) throw Object.assign(new Error('author and session are required'), {status: 400});
   const at = new Date().toISOString(), batch = `rows-${at.replace(/\D/g, '')}`, l = loader({batch, at, commit: true});
   l.count.rows = rows.length;
-  const results = await l.flush(rows.map((r, i) => { const x = rowToRecords(r.record_type || tab, r, {author, session, batch, at, row: i + 1}); return {row: i + 1, recs: x.reject ? [] : [x], reject: x.reject}; }));
+  const results = await l.flush(rows.map((r, i) => { const x = rowToRecords(r.record_type || tab, r, {author, session, batch, at, row: i + 1, direct: true}); return {row: i + 1, recs: x.reject ? [] : [x], reject: x.reject}; }));
   return {report: await l.finish({by: author + '/' + session, refused: results.filter(x => x.status === 'rejected').slice(0, 100)}), results};
 }
 // The agents write rows in one shared Google Sheet, one tab for each record type. Each call loads what was added since the last one.

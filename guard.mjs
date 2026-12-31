@@ -1,23 +1,23 @@
 // The lock. Google calls this service for every change in the database, whichever model, program or login made it and by whatever route. Nothing leaves the graph:
 //   a deleted record comes back whole; a field that was emptied, cut short or blacked out gets its words back; a record put into a waiting collection is opened to the public;
 //   a value that is replaced by another stays on the record in `earlier`, with who replaced it and when.
-// Every case is listed at /api/graph/guard. Two things pass: words that argue for the defense (law 3; the list keeps them), and a complaint in state "draft" (the owner keeps drafts private).
+// Every case is listed at /api/graph/guard. Two things pass: a model's own remark for the defense in the text or note of a fact (law 3; the list keeps it), and a complaint in state "draft" (the owner keeps drafts private). What a document prints never leaves.
 import http from 'node:http';
 import {FieldValue, Timestamp} from '@google-cloud/firestore';
 import {db, col} from './db.mjs';
-import {MASK, DEFENSE, DEFENSE_FIELD, finishNode, key} from './lib.mjs';
+import {MASK, DEFENSE, DEFENSE_FIELD, wording, finishNode, key} from './lib.mjs';
 
 const worked = new Set(['nw', 'tw', 'geohash', 'at', 'as_of', 'last_update', 'observed', 'batch', 'sheet_row', 'released', 'fn', 'fk', 'tn', 'tk', 'earlier']); // worked out from the rest, or the time of the last look
 const books = /^(?:intake|batches|guard|objects|snapshot_test\w*)$/, masks = new RegExp(MASK.source, 'gi');
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), empty = v => v === undefined || v === null || v === '', map = v => v && typeof v === 'object' && !Array.isArray(v) && !v.toDate, spoken = s => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
 const json = v => { if (typeof v === 'string' && v[0] === '{') try { return JSON.parse(v); } catch {} };
 // [the value that must stand, [[field, what happened, the old words, what was written instead], ...]]
-export function keep(a, b, field = '') {
+export function keep(a, b, field = '', model = false) { // model: the words are a model's own
   if (empty(a) || same(a, b)) return [b, []];
   if (DEFENSE_FIELD.test(field)) return [b, [[field, 'taken out under law 3', a]]];
   if (empty(b)) return [a, [[field, 'removed', a]]];
   if (Array.isArray(a) && Array.isArray(b)) {
-    const fresh = b.filter(y => !a.some(x => same(x, y))).length, gone = a.filter(x => !b.some(y => same(x, y)) && !(fresh && (DEFENSE.test(JSON.stringify(x)) || MASK.test(JSON.stringify(x)))));
+    const fresh = b.filter(y => !a.some(x => same(x, y))).length, gone = a.filter(x => !b.some(y => same(x, y)) && !(fresh && MASK.test(JSON.stringify(x))));
     return gone.length ? [[...b, ...gone], gone.map(x => [field, 'removed', x])] : [b, []];
   }
   const A = map(a) ? a : json(a), B = map(b) ? b : json(b);
@@ -28,7 +28,8 @@ export function keep(a, b, field = '') {
     if (n > m) return [a, [[field, 'blacked out', a, b]]];
     if (m > n && spoken(a.replace(masks, ' ')).every(w => has.has(w))) return [b, []]; // the words behind a mask were put back
     const gone = a.split(/(?<=[.;|!?])\s+|\n+/).filter(s => s.trim() && !b.includes(s.trim()));
-    if (gone.length && gone.every(s => DEFENSE.test(s))) return [b, [[field, 'taken out under law 3', gone.join(' ')]]];
+    if (gone.length && gone.every(s => /^\W*Still to establish:/i.test(s) && spoken(s.replace(/^.*?:/, '')).every(w => has.has(w)))) return [b, []]; // a gap was filled
+    if (model && gone.length && gone.every(s => DEFENSE.test(s))) return [b, [[field, 'taken out under law 3', gone.join(' ')]]];
     const odd = [...has].filter(w => !had.has(w)); if (a.length > b.length + 10 && (!odd.length || odd.length === 1 && a.toLowerCase().includes(odd[0]))) return [a, [[field, 'cut short', a, b]]]; // a cut can end in the middle of a word
   }
   return [b, [[field, 'replaced', a]]];
@@ -39,7 +40,7 @@ export function mend(was, now, at, by) {
   for (let [k, v] of Object.entries(was)) if (!worked.has(k)) {
     if (k === 'visibility') { if (now[k] !== v && v === 'public') { fix[k] = v; lost.push([k, 'hidden', now[k]]); } continue; }
     if (k === 'conflicts') v = v.filter(c => !same(c.value, now[c.field])); if (Array.isArray(v) && !v.length) continue; // the other value is now the value of the record
-    const [x, l] = keep(v, now[k], k); if (l.length && !same(x, now[k])) fix[k] = x;
+    const [x, l] = keep(v, now[k], k, wording(was, k)); if (l.length && !same(x, now[k])) fix[k] = x;
     for (const e of l) if (e[1] === 'replaced') earlier.push({field: e[0], value: e[2], until: at, by}); else lost.push(e);
   }
   return {fix, earlier, lost};

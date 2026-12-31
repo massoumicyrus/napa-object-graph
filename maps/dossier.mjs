@@ -1,5 +1,5 @@
 // Pedroza dossier workbook, all tabs. sheets/dossier.py marks what the graph already holds; each other statement becomes one fact with its cited source and its status word.
-import {bySheet, parcels, open} from './shared.mjs';
+import {bySheet, parcels} from './shared.mjs';
 import {sha} from '../lib.mjs';
 export const name = 'dossier', sheet = '1wbGCjmFlATq23Mp0-6_kTQt1bzqlgGGqwt2juOYRvl0', author = 'Pedroza dossier workbook';
 const book = 'sheet:' + sheet, src = 'Pedroza dossier workbook', named = 'named_in>' + book, seen = new Map();
@@ -92,4 +92,4 @@ const tabs = bySheet({
   Napa___Request_Index: (h, v, row, at, m) => m.request ? 'already in the graph: ' + m.request : fact('request-index', row, at, {name: `${v[0]}: ${h['Scope label'] || ''}`, text: all(h), category: 'records request', url: url(v)}),
   Napa___Oversight: (h, v, row, at) => [['record', {id: 'contact:' + h['Route ID'], type: 'oversight_contact', title: `${h['Public office / channel']} (${h.Level})`, text: all(h, 'Route ID'), url: url([h['Verification source'] || '']), source: h['Verification source'] || src, locator: at, links: named}]], Napa___Index: 'guide to the tabs, not a record',
 });
-export default row => { const made = tabs(row); return typeof made === 'string' ? made : open(made); };
+export default tabs;

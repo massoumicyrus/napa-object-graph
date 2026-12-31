@@ -1,5 +1,5 @@
 // Atlas Peak workbook, written by Claude, Grok Bot and Muse on 2026-12-25. Each finding keeps the model that found it and its status word.
-import {bySheet, open, parcels} from './shared.mjs';
+import {bySheet, parcels} from './shared.mjs';
 export const name = 'atlas', sheet = '1sarnHY7U9X9HfT_RI-TEu1AsUe8w_ruA09i-eoHNXjw', author = 'Atlas Peak workbook';
 const book = 'sheet:' + sheet, latest = new Map(), things = new Set(), src = 'Atlas Peak workbook', day = '2026-12-25'; let head = [], dropped = false;
 const sheetRecord = ['record', {id: book, type: 'google_workbook', title: 'Atlas Peak workbook', source: 'Google Sheet ' + sheet, url: 'https://docs.google.com/spreadsheets/d/' + sheet}];
@@ -32,4 +32,4 @@ const tabs = bySheet({
   v11_Externality_Model: (h, v, row, at) => [['fact', {id: 'fact:atlas:model:' + row, type: 'calculated_fact', name: `${v[0]}: ${v[1]}`, text: `${v[1]}: low ${v[2]}, base ${v[3]}, high ${v[4]} ${v[5]}`, how: v[6], audit_status: v[7], found_by: 'Grok Bot', evidence: 'estimated', date: day, source: src + ', v11 model', locator: at, links: 'named_in>' + book}]],
   Chat: 'messages between AI models, not a source', Versions: 'version note about the sheet itself', Model_Handoff_Log: 'version note about the sheet itself', How_this_works: 'instructions for models, not a record',
 });
-export default row => open(tabs(row));
+export default tabs;
