@@ -1,6 +1,6 @@
 // Canonical sweep ledger, all tabs. Its own ids are kept; ids with an official number take the graph's form of that number.
 import {slug} from '../lib.mjs';
-import {bySheet} from './shared.mjs';
+import {bySheet, open} from './shared.mjs';
 export const name = 'ledger', sheet = '13TPgVlnF1JzHk0DtpqaSHsStvaSuyNCzdD5jvgugcAw', author = 'Canonical sweep ledger';
 const real = new Map(), skip = new Map(), seen = new Set(), book = 'sheet:' + sheet, j = s => s ? JSON.parse(s) : {}, low = s => String(s || '').toLowerCase();
 const place = /^legacy_kind|^origin|^fleet_ids$|^name_from_id$/;
@@ -8,7 +8,7 @@ const official = (id, I = {}) => { let m; return (m = id.match(/^parcel:(?:apn-)
 const at = id => real.get(id) || official(id), list = s => String(s || '').split(/\s*\|\s*/).filter(x => x && !skip.has(x)).map(at).join('; ');
 const grade = g => /^documented/.test(g) ? 'documented' : 'unresolved', rest = (o, no = /^(relation_text|grade_raw|grade)$/) => Object.entries(o).filter(([k, v]) => !no.test(k) && v !== '' && v != null).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(' | ');
 const sheetRecord = ['record', {id: book, type: 'google_workbook', title: 'Canonical sweep ledger', source: 'Google Sheet ' + sheet, url: 'https://docs.google.com/spreadsheets/d/' + sheet}], src = s => (s || 'Canonical sweep ledger').slice(0, 900);
-export default bySheet({
+const tabs = bySheet({
   Entities: (h, v, row, where) => {
     const I = j(h.identifiers), A = j(h.attributes), id = official(h.id, I), t = h.type;
     if (h.name === '?') { skip.set(h.id, 'party not named in the index'); return 'party not named in the index ("?")'; }
@@ -40,3 +40,4 @@ export default bySheet({
   Gaps: (h, v, row, where) => [['fact', {id: 'finding:ledger:' + low(h.id), type: 'evidence_gap', text: h.text, evidence: 'unresolved', audit_status: h.status, category: h.kind, round: h.round, urls: h.urls, source: src(h.sources), locator: where, links: 'named_in>' + book}]],
   Meta: (h, v, row, where) => { const sha = (String(h.value).match(/sha256=([0-9a-f]{64})/) || [])[1]; return h.key !== 'source file' ? 'note about the sheet itself' : !sha ? 'source file without a SHA-256' : [['record', {type: 'source_file', title: h.id.replace(/^source:/, ''), sha256: sha, bytes: (h.value.match(/bytes=(\d+)/) || [])[1], source: 'Canonical sweep ledger, source files', locator: where, links: 'named_in>' + book}]]; },
 });
+export default row => open(tabs(row));

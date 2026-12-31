@@ -1,12 +1,12 @@
 // Tab "Gregory, Ryan" of the Napa Total Pull staging sheet. Rows copied from the Staging tab are already loaded; sheets/gregory.py marks them.
 import {sha, slug} from '../lib.mjs';
-import {bySheet} from './shared.mjs';
+import {bySheet, open} from './shared.mjs';
 import staging from './staging.mjs';
 export const name = 'gregory', sheet = '1Ud2uiKOSmjxU3gxI_Vsc12sbbWnTKrKpUInFm7uaDTs', author = 'Total pull fleet';
 const cols = ['lane', 'record_class', 'jurisdiction', 'filer_entity', 'record_type', 'period_date', 'source', 'source_locator', 'intake_timestamp_utc', 'local_original_path', 'status'];
 const stamp = /^\d{4}-\d\d-\d\dT/, day = s => (String(s).match(/^\d{4}(-\d\d(-\d\d)?)?$/) || [''])[0];
 const said = s => /NEGATIVE|ZERO/i.test(s) ? 'verified_absent' : /CONTRADICTED/i.test(s) ? 'contradicted' : /^(VERIFIED|DOCUMENTED)\b/i.test(s) ? 'documented' : 'unresolved';
-export default bySheet({Gregory__Ryan: (h, cells, row, at, more) => {
+const tabs = bySheet({Gregory__Ryan: (h, cells, row, at, more) => {
   if (more.copy) return `copy of a loaded row of the Staging tab: row ${more.copy}`;
   const v = Array.from({length: 13}, (_, i) => String(cells[i] || '').trim()), text = v[4], who = 'person:gregory';
   if (v[1] === 'Graph edge') {
@@ -24,3 +24,4 @@ export default bySheet({Gregory__Ryan: (h, cells, row, at, more) => {
     return [['fact', {id: 'finding:gregory:' + sha([v[0], v[1], v[3], v[4], v[5], v[7]].join('|')).slice(0, 16), type: v[1] === 'CORRECTION' ? 'finding_revision' : 'finding', name: `${v[3]}: ${v[1]}`, text: [text, v[1] === 'recusal-census' ? `${v[5]}, ${v[7]}` : /^[\w_-]+( [\w_-]+){0,3}$/.test(text) || !text ? v[6] : ''].filter(Boolean).join('. '), date: day(v[5]), period: day(v[5]) ? '' : v[5], source: v[6] || v[7] || v[9], locator: [v[7], late ? '' : v[9], at].filter(Boolean).join('; '), category: v[1], round: v[0], audit_status: v[10], evidence: said(v[10] || v[1]), about: who, links: file ? `on_matter>matter:${v[5]}-${file}` : ''}]];
   }
 }});
+export default row => open(tabs(row));

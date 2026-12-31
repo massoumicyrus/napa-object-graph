@@ -1,6 +1,6 @@
 // CPRA inventory workbook: requests sent and planned before the running record began. Requests already in the graph keep their id (sheets/cpra-inventory.py) and get dated events; plans that were never sent stay plans.
 import {slug} from '../lib.mjs';
-import {bySheet} from './shared.mjs';
+import {bySheet, open} from './shared.mjs';
 export const name = 'cpra-inventory', sheet = '1nodXUL3ubvOnCgBwTNlZC2KijmVc6uW70Bpi6iN0Oqw', author = 'CPRA inventory workbook';
 const book = 'sheet:' + sheet, src = 'CPRA inventory workbook', months = {Jan: 1, Feb: 2, Mar: 3, Apr: 4, May: 5, Jun: 6, Jul: 7, Aug: 8, Sep: 9, Oct: 10, Nov: 11, Dec: 12};
 const day = s => { const t = String(s || ''), m = t.match(/([A-Z][a-z]{2})[a-z]* (\d{1,2}), (\d{4})/); return (t.match(/\d{4}-\d\d-\d\d/) || [])[0] || (m ? `${m[3]}-${String(months[m[1]]).padStart(2, 0)}-${m[2].padStart(2, 0)}` : ''); };
@@ -13,7 +13,7 @@ const requestRow = (h, v, row, at, request) => {
   if (!request) return [['request', {agency: h.Agency, number: no, subject: h['What was requested'], sent_date: day(h['Filed or acknowledged (PT)']), state: 'open', state_detail: status, text, source, locator: at, url: h.Portal}]];
   return date ? [['event', {id: id('event', row), type: 'request_event', title: `${h.Agency} ${no}: ${status}`.slice(0, 280), date, body: h.Agency, outcome: status, text, source, locator: at, links: about(request)}]] : [['fact', {id: id('fact:request-state', row), type: 'request_status', name: `${h.Agency} ${no}: ${status}`, text, source, locator: at, links: about(request)}]];
 };
-export default bySheet({
+const tabs = bySheet({
   Requests: (h, v, row, at, {request}) => {
     const made = requestRow(h, v, row, at, request); return row === 2 ? [...made, sheetRecord] : made;
   },
@@ -34,3 +34,7 @@ export default bySheet({
   Murray_evidence: (h, v, row, at) => [['fact', {id: id('finding:murray', row), type: 'finding', name: `${h['Subject / entity']}: ${h['Record / locator']}`, text: h['What the source shows'], evidence: /^(Primary|State Form 410)/.test(h['Evidence status / interpretation']) ? 'documented' : 'unresolved', audit_status: h['Evidence status / interpretation'], names: h['Subject / entity'].split(/\s*→\s*/).join('; '), source: h['Source URL'] || src, locator: `${h['Record / locator'] || ''} (${at})`, links: 'named_in>' + book}]],
   CPRA_candidate_graph_crosswalk: 'id crosswalk, used to place the other rows', CPRA_request_graph_crosswalk: 'id crosswalk, used to place the other rows', Graph_model_contract: 'instructions for models, not a record', Model_brief: 'instructions for models, not a record',
 });
+// The acquisition plan ends its notes with a sentence that argues for the owner. The facts in it stay, the argument goes. Request texts stay as sent.
+const FACTS = [['joint rental investment', '2024 supplemental assessment: $0. '], ['one of 20', 'Decided at the Planning Commission. '], ['staff/ZA-level', 'Minor modifications at staff and Zoning Administrator level; the 2026 approval came after he left office. '], ['survey correction', 'Unanimous on the consent calendar; District 3 parcel; the legal description was changed to match the constructed road. '], ['ordinary small-winery', 'The permit has a setback variance in a floodway. '], ['a four-partner', 'The LLC has four partners. ']];
+const plain = s => typeof s !== 'string' ? s : s.replace(/Innocent explanations?: ([^.]*(?:\.\d[^.]*)*)\.\s*/g, (m, x) => FACTS.find(([k]) => x.startsWith(k))?.[1] || '').replace('may be innocent (same contract both sides)', 'the contract is the same on both sides');
+export default row => { const made = tabs(row); return typeof made === 'string' || /^All_requests/.test(row.tab) ? made : open(made.map(([tab, o, asis]) => [tab, {...o, text: plain(o.text)}, asis])); };

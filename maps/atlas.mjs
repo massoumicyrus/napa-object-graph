@@ -1,5 +1,5 @@
 // Atlas Peak workbook, written by Claude, Grok Bot and Muse on 2026-12-25. Each finding keeps the model that found it and its status word.
-import {bySheet, parcels} from './shared.mjs';
+import {bySheet, open, parcels} from './shared.mjs';
 export const name = 'atlas', sheet = '1sarnHY7U9X9HfT_RI-TEu1AsUe8w_ruA09i-eoHNXjw', author = 'Atlas Peak workbook';
 const book = 'sheet:' + sheet, latest = new Map(), things = new Set(), src = 'Atlas Peak workbook', day = '2026-12-25'; let head = [], dropped = false;
 const sheetRecord = ['record', {id: book, type: 'google_workbook', title: 'Atlas Peak workbook', source: 'Google Sheet ' + sheet, url: 'https://docs.google.com/spreadsheets/d/' + sheet}];
@@ -16,7 +16,7 @@ const ap = n => (h, v, row, at) => {
 };
 const numbers = (row, at, title, head, v) => [['fact', {id: `fact:atlas:${title}:${row}`, type: 'calculated_fact', name: v[0], text: `${v[0]}. ` + v.slice(1).map((x, i) => x && `${head[i + 1] || (i ? 'Note' : 'Value')}: ${x}`).filter(Boolean).join('; '), evidence: 'estimated', date: day, source: src, locator: at, links: 'named_in>' + book}]];
 const table = (title, headings) => { let head = []; return (h, v, row, at) => { if (headings.includes(row)) { head = v; return 'column headings'; } return v.filter(Boolean).length < 2 ? 'heading or note inside the tab' : numbers(row, at, title, head, v); }; };
-export default bySheet({
+const tabs = bySheet({
   ...Object.fromEntries(Array.from({length: 11}, (_, i) => ['AtlasPeak_Watershed_v' + (i + 1), ap(i + 1)])),
   Findings: (h, v, row, at) => [['fact', {id: 'finding:atlas:' + h.ID, type: 'finding', name: `${h.ID}: ${h.Topic}, ${h['Parcel or area']}`, text: lines({'What one record says': h['What one record says'], 'What contradicts it, or what is missing': h['What contradicts it, or what is missing'], 'How big': h['How big'], 'Record that decides it': h['Record that decides it'], 'Check by Grok Bot': h['Grok Bot'], 'Check by Muse': h.Muse, 'Check by Claude': h.Claude}), category: h.Topic, area: h['Parcel or area'], agency: h.Office, audit_status: h.Status, evidence: said(h.Status), found_by: h['Found by'], version: h.Version, date: day, source: src + ', Findings', locator: at, about: parcels(h['Parcel or area']), links: 'named_in>' + book}]],
   Graph_things: (h, v, row, at) => {
@@ -32,3 +32,4 @@ export default bySheet({
   v11_Externality_Model: (h, v, row, at) => [['fact', {id: 'fact:atlas:model:' + row, type: 'calculated_fact', name: `${v[0]}: ${v[1]}`, text: `${v[1]}: low ${v[2]}, base ${v[3]}, high ${v[4]} ${v[5]}`, how: v[6], audit_status: v[7], found_by: 'Grok Bot', evidence: 'estimated', date: day, source: src + ', v11 model', locator: at, links: 'named_in>' + book}]],
   Chat: 'messages between AI models, not a source', Versions: 'version note about the sheet itself', Model_Handoff_Log: 'version note about the sheet itself', How_this_works: 'instructions for models, not a record',
 });
+export default row => open(tabs(row));

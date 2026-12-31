@@ -1,5 +1,5 @@
 // Pedroza dossier workbook, all tabs. sheets/dossier.py marks what the graph already holds; each other statement becomes one fact with its cited source and its status word.
-import {bySheet, parcels} from './shared.mjs';
+import {bySheet, parcels, open} from './shared.mjs';
 import {sha} from '../lib.mjs';
 export const name = 'dossier', sheet = '1wbGCjmFlATq23Mp0-6_kTQt1bzqlgGGqwt2juOYRvl0', author = 'Pedroza dossier workbook';
 const book = 'sheet:' + sheet, src = 'Pedroza dossier workbook', named = 'named_in>' + book, seen = new Map();
@@ -78,10 +78,10 @@ const fleet = (h, v, row, at, m) => {
 };
 const plan = (id, h, o) => [['record', {id: 'plan:' + id, type: 'request_plan', number: id, source: src, links: named, ...o}]];
 const all = (h, ...skip) => Object.entries(h).filter(([k]) => !skip.includes(k)).map(([k, x]) => `${k}: ${x}`).join('\n');
-export default bySheet({
+const tabs = bySheet({
   Sheet1: (h, v, row, at, m) => { const made = one(h, v, row, at, m); return typeof made !== 'string' && !seen.has(book) ? (seen.set(book, 1), [['record', {id: book, type: 'google_workbook', title: 'Pedroza dossier workbook', source: 'Google Sheet ' + sheet, url: 'https://docs.google.com/spreadsheets/d/' + sheet}], ...made]) : made; },
   WALT_CIRCLE_R___DATA: walt, Murray___output___fleet_returns: fleet, TASK_QUEUE: (h, v, row, at, m) => known(m) || no.files,
-  Circle_R___canonical_history: (h, v, row, at) => row > 93 && /^\d{3}-\d{3}-\d{3}$/.test(v[1] || '') ? fact('circle-r-history', row, at, {type: 'measurement', name: `${v[1]}: acres`, text: `${v[1]}: assessor land acres ${v[2]}; GIS land acres ${v[3]}; 2024 mapped vineyard acres ${v[4]}; mapped Circle S erosion control plan acres ${v[5]}`, next_check: v[8], source: v[6], url: url([v[6] || '']), audit_status: v[7], evidence: 'estimated'}) : row === 93 || !h['Canonical finding'] ? no.heading : fact('circle-r-history', row, at, {type: 'finding', name: `${h['Period / date']}: ${h.Subject}`, text: join(h['Canonical finding'], h['Amount / acreage']), limits: h['Outstanding / correction'], source: h.Basis, url: url([h['Source URL'] || '']), audit_status: h['Evidence classification']}),
+  Circle_R___canonical_history: (h, v, row, at) => row > 93 && /^\d{3}-\d{3}-\d{3}$/.test(v[1] || '') ? fact('circle-r-history', row, at, {type: 'measurement', name: `${v[1]}: acres`, text: `${v[1]}: assessor land acres ${v[2]}; GIS land acres ${v[3]}; 2024 mapped vineyard acres ${v[4]}; mapped Circle S erosion control plan acres ${v[5]}`, next_check: v[8], source: v[6], url: url([v[6] || '']), audit_status: v[7], evidence: 'estimated'}) : row === 93 || !h['Canonical finding'] ? no.heading : fact('circle-r-history', row, at, {type: 'finding', name: `${h['Period / date']}: ${h.Subject}`, text: join(h['Canonical finding'], h['Amount / acreage']), outstanding: h['Outstanding / correction'], source: h.Basis, url: url([h['Source URL'] || '']), audit_status: h['Evidence classification']}),
   Circle_R___claims___disproof: (h, v, row, at) => fact('circle-r-claims', row, at, {type: 'claim', name: `${h.ID}: ${h['Claim / event']}`, text: all(h, 'ID', 'Source URL'), date: iso(h.Date), source: h['Primary source or assertion'], url: url([h['Source URL'] || '']), audit_status: h['Evidence status']}),
   Circle_R___website_evidence: (h, v, row, at) => fact('circle-r-website', row, at, {name: `${h['Entity / subject']}: ${h['Relationship / item']}`, text: join(h['Source-based content / particulars'], h.Notes), category: h.Type, source: 'Circle R website: ' + h['Page / category'], url: url([h['Source URL'] || '']), audit_status: h['Evidence class']}),
   Vinedos___2026_fact_reconciliation: (h, v, row, at) => fact('vinedos', row, at, {type: 'measurement', name: `${h['Subject / APN']}, ${h['Date / year']}: ${h.Predicate}`, text: `${h['Subject / APN']}, ${h['Date / year']}: ${h.Predicate} = ${h.Value} ${h.Unit || ''}`.trim(), correction: h['Qualification / correction'], category: h.Domain, source: h['Evidence source URL'] || h['Source classification'], url: url([h['Evidence source URL'] || '']), audit_status: h['Source classification']}),
@@ -92,3 +92,4 @@ export default bySheet({
   Napa___Request_Index: (h, v, row, at, m) => m.request ? 'already in the graph: ' + m.request : fact('request-index', row, at, {name: `${v[0]}: ${h['Scope label'] || ''}`, text: all(h), category: 'records request', url: url(v)}),
   Napa___Oversight: (h, v, row, at) => [['record', {id: 'contact:' + h['Route ID'], type: 'oversight_contact', title: `${h['Public office / channel']} (${h.Level})`, text: all(h, 'Route ID'), url: url([h['Verification source'] || '']), source: h['Verification source'] || src, locator: at, links: named}]], Napa___Index: 'guide to the tabs, not a record',
 });
+export default row => { const made = tabs(row); return typeof made === 'string' ? made : open(made); };
