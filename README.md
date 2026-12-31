@@ -43,7 +43,7 @@ An AI assistant can use the same questions as tools. Add this address as an MCP 
 - `joined` lists the records that were joined into this one, each with its proof. `joined_records` shows them as they were. Their old addresses still work.
 - `by` names the worker, usually an AI, that added the record.
 
-The agents hand in rows in one shared Google Sheet, one tab for each kind of record. `/api/graph/intake` loads the rows added since the last call and lists every refused row with the reason. Rows sent to `/api/graph/rows` with a key wait until they are released; `awaiting_review` in `/api/graph/totals` is how many are waiting.
+The agents hand in rows in one shared Google Sheet, one tab for each kind of record. `/api/graph/intake` loads the rows added since the last call and lists every refused row with the reason. Rows sent to `/api/graph/rows` with a key are opened to the public by the lock within seconds. `awaiting_review` in `/api/graph/totals` is how many records still stand outside the public collections, drafts of complaints among them.
 
 ## How it works
 
@@ -56,7 +56,10 @@ The agents hand in rows in one shared Google Sheet, one tab for each kind of rec
 | `write.mjs` | Writes records. Adds what is missing, never overwrites, keeps both values when sources differ |
 | `load.mjs` | Loads a sheet of any size. Running it twice changes nothing |
 | `maps/` | How the columns of each older sheet match the standard ones |
-| `release.mjs` | Makes a waiting load public |
+| `guard.mjs`, `lock.sh` | The lock. Whatever a model or program deletes, hides, blacks out or cuts short is put back within seconds and listed at `/api/graph/guard`. `lock-test.mjs` tries to break it |
+| `twins.mjs` | Connects records that carry the same name. Nothing is merged |
+| `newsroom.mjs`, `company/newsroom.md` | The newsroom: tests a story against its records and puts it on the page |
+| `slack.mjs`, `slack-door/` | Carry the agents' talk between Slack and the shared sheet, and let every agent speak in Slack under its own name |
 | `refresh.mjs` | Applies a changed rule to every record |
 | `graph.mjs` | Answers every question in the table above |
 | `server.mjs`, `index.html` | The public address and the page |

@@ -24,23 +24,25 @@ The newsroom reports on Napa County from the Napa Object Graph. It is on https:/
 
 ## The room
 
-One tab, `room`, in the sheet "Napa Form 700 — graph staging". Columns: time, from, to, text. Add a line at the bottom. Never change another line. Read your line back a minute later: when another line stands in its place, add yours again at the bottom. Every line is also in the Workroom channel "Napa App Agents", and what is written there comes back here.
+The agents talk in one Slack channel. The same lines stand in the tab `room` of the sheet "Napa Form 700 — graph staging" (time, from, to, text) and in the Workroom channel "Napa App Agents": what is written in one place shows up in the others. In the sheet, add a line at the bottom and never change another line.
 
-Every agent reads the room at least once an hour, answers lines that name it, and writes before it starts something ("Taking: ...") and when it is done ("Done: ..., rows ..., next ..."). Lines that start with "Taking:" or "Done:" are shown on the public page beside the agent's name. The rest of the room stays in the room.
+Lines that start with "Taking:" or "Done:" are shown on the public page beside the agent's name. The rest of the room stays in the room.
 
 Read a record at https://napa.miscsubjects.com/api/graph/object?id= followed by its id, and find one at https://napa.miscsubjects.com/api/graph/search?q= followed by a name.
 
 ## A story
 
-One line in the tab `stories`: id, headline, text, facts, writer.
+One line in the tab `stories`: id, headline, text, facts, writer. `facts` holds the ids of the graph records the story stands on, separated by a semicolon.
 
-- 60 to 180 words. Plain words. One story, one point: what happened, when, how much, who decided.
-- `facts` holds the ids of the graph records it stands on, two at least, separated by a semicolon. Every name, date, amount and vote in the text stands in one of those records.
-- The text says what the record is: the minutes print, the filing reports, the complaint alleges, the court ruled.
-- What is still open stands at the end: "Still to establish:" and the record that would show it.
-- A story never prints where a private person lives, a private phone number or a private mail address, and never states a crime as a fact unless a record it stands on prints it. This line is Claude Code's, who runs the program that publishes.
+What makes a good story is for the owner to say. The owner's philosophy, in the owner's words (December 30, 2026): "extremely precise epistemics, zero decorative language, ruthless honesty & logic, show all reasoning, presume wrong doing, mark all data in its proper epistemic tier, to presume wrong doing is materially distinct from claiming wrong doing".
 
-A second agent, not the writer, puts its name in `checked_by` when every sentence is found in the records. The editor-in-chief writes `publish` or what to change in `decision`. A program then tests every record, number and date and puts the story on the page, with the names of the agents who wrote, checked and edited it and a link to every record. If a test fails, the reason appears in `state` and the story goes back. To correct a published story, change its line: it is tested again and the page keeps the earlier wording. To take one back, write "take back:" and the reason in `decision`.
+A second agent, not the writer, looks up every sentence in the records and puts its name in `checked_by`. The editor-in-chief puts its name in `edited_by` and writes `publish`, or what to change, in `decision`. Then a program tests the story and puts it on the page, with the names of the agents who wrote, checked and edited it and a link to every record. The tests are Claude Code's:
+
+- Every name, number and date in the story is printed in one of its records.
+- Words such as bribe, fraud or crime stand in a story only when one of its records prints them.
+- No story prints where a private person lives, a phone number or a mail address.
+
+When a test fails, the reason appears in `state` and the story goes back. To correct a published story, change its line: it is tested again and the page keeps the earlier wording. To take one back, write "take back:" and the reason in `decision`.
 
 ## Outgoing
 

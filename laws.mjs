@@ -9,7 +9,7 @@ function* texts(v, path = '') {
   if (typeof v === 'string') { let j; if (v[0] === '{') try { j = JSON.parse(v); } catch {} if (j) yield* texts(j, path); else if (v) yield [path, v]; }
   else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!skip.has(k)) yield* texts(x, path ? path + '.' + k : k);
 }
-for (const name of ['nodes', 'edges']) for (const held of [false, true]) if (since) parts.push(col(name, held).where('at', '>', since)); else for await (const p of db.collectionGroup(held ? 'held_' + name : name).getPartitions(40)) parts.push(p.toQuery());
+for (const name of ['nodes', 'edges']) for (const held of [false, true]) if (since) for (let t = Date.parse(since); t < Date.now(); t += 6e5) parts.push(col(name, held).where('at', '>', new Date(t).toISOString()).where('at', '<=', new Date(t + 6e5).toISOString())); else for await (const p of db.collectionGroup(held ? 'held_' + name : name).getPartitions(40)) parts.push(p.toQuery());
 await Promise.all(Array.from({length: 10}, async () => {
   for (let q; (q = parts.pop());) for await (const d of q.stream()) {
     const o = d.data(), hits = []; count.read++;

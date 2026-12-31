@@ -13,8 +13,7 @@ const PLAIN = new Set(('napa county counties california board supervisors superv
 // What in a story its records do not print. An empty list means every name, number and date was found.
 export function faults(s, records) {
   const out = [], said = `${s.headline}. ${s.text}`, printed = flat(JSON.stringify(records)), digits = printed.replace(/(\d),(?=\d{3})/g, '$1'), has = x => printed.includes(flat(x));
-  const n = String(s.text).trim().split(/\s+/).length; if (n < 40 || n > 220) out.push(`${n} words, 60 to 180 are asked`);
-  if (records.length < 2) out.push('stands on fewer than two records');
+  if (!records.length) out.push('stands on no record');
   let rest = said.replace(new RegExp(`\\b(${MONTHS.join('|')}) (\\d{1,2}), (\\d{4})\\b`, 'g'), (all, m, d, y) => { const mm = MONTHS.indexOf(m) + 1, two = x => String(x).padStart(2, '0'); if (![all, `${y}-${two(mm)}-${two(d)}`, `${mm}/${+d}/${y}`, `${two(mm)}/${two(d)}/${y}`, `${m.slice(0, 3)} ${+d}, ${y}`].some(has)) out.push(`no record prints ${all}`); return ' '; });
   rest = rest.replace(/\$([\d.]+) (million|billion)/g, (all, x, u) => { if (!has(all) && !has(`$${x}${u[0]}`) && !digits.includes(String(Math.round(x * (u === 'million' ? 1e6 : 1e9))))) out.push(`no record prints ${all}`); return ' '; });
   for (const [x] of rest.matchAll(/\d[\d,]*(?:\.\d+)?/g)) { const v = x.replace(/,/g, ''); if (v.length > 1 && !digits.includes(v) && !(v.endsWith('.00') && digits.includes(v.slice(0, -3)))) out.push(`no record prints ${x}`); }
@@ -62,7 +61,7 @@ async function main() {
     await say('on the page', pacific(now));
   }
   // 3. Who is at work
-  const desk = [...new Set([...DESK.map(([n]) => n), ...lines.map(l => l.from)])].filter(n => n && n !== 'Cyrus').map(name => { const own = lines.filter(l => l.from === name), work = own.findLast(l => /^(taking|done|working on)\b/i.test(l.text)); return {name, role: DESK.find(([n]) => n === name)?.[1] || 'Desk', seen: own.length ? iso(own.at(-1).time) : undefined, line: work && (work.text.length > 700 ? work.text.slice(0, 700).replace(/\s+\S*$/, ' …') : work.text), line_at: work && iso(work.time)}; });
+  const desk = [...new Set([...DESK.map(([n]) => n), ...lines.map(l => l.from)])].filter(n => n && n !== 'Cyrus' && !/in the name of/.test(n)).map(name => { const own = lines.filter(l => l.from === name), work = own.findLast(l => /^(taking|done|working on)\b/i.test(l.text)); return {name, role: DESK.find(([n]) => n === name)?.[1] || 'Desk', seen: own.length ? iso(own.at(-1).time) : undefined, line: work && (work.text.length > 700 ? work.text.slice(0, 700).replace(/\s+\S*$/, ' …') : work.text), line_at: work && iso(work.time)}; });
   const old = (await book.doc('now').get()).data() || {}, hour = new Date(Date.now() - 36e5).toISOString(), day = new Date(Date.now() - 864e5).toISOString();
   const code = await fetch('https://github.com/massoumicyrus/napa-object-graph/commits/main.atom', {signal: AbortSignal.timeout(20e3)}).then(r => r.text()).then(x => [...x.matchAll(/<entry>[\s\S]*?href="([^"]+)"[\s\S]*?<title>\s*([\s\S]*?)\s*<\/title>\s*<updated>([^<]+)/g)].slice(0, 8).map(([, url, title, at]) => ({url, at, title: title.replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')}))).catch(() => old.code);
   const added = (await db.collection('nodes').where('at', '>', day).count().get()).data().count;

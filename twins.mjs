@@ -1,4 +1,4 @@
-// Connects records that carry the same name, so that opening one shows the others. Nothing is merged, renamed or removed. Runs every hour (laws/hourly.mjs); a pair already connected counts as already there.
+// Connects records that carry the same name, so that opening one shows the others. Nothing is merged, renamed or removed. Runs every night at four with laws/hourly.mjs; a pair already connected counts as already there.
 // "Trader Joe's Co", "TRADER JOE'S INC" and "Trader Joe's" are one company: Inc, Co, LLC, The, points and capitals make no difference. People: the same full name in any order.
 // GCLOUD=1 node twins.mjs <out.csv>   then: load.mjs <out.csv> --tab edge --public --commit --batch same-names-<date>
 import {writeFileSync} from 'node:fs'; import {col} from './db.mjs';
