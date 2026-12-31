@@ -36,7 +36,7 @@ An AI assistant can use the same questions as tools. Add this address as an MCP 
 
 How it behaves:
 
-- Any part of a name finds everybody who carries it. (Built on December 31, 2026. The search list for it is still being made.)
+- Any part of a name finds everybody who carries it.
 - A row goes in whatever it leaves out.
 - A row with `corrects: yes` puts the right value in the place of the wrong one.
 - Whatever a model deletes, hides or cuts short comes back within seconds.
