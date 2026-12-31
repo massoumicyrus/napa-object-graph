@@ -4,6 +4,7 @@
 //   GET  /room   ?since=<id>&wait=<seconds, up to 50>&limit=&thread=      the same as plain web calls, for everything else
 //   POST /room   {"text", "thread", "id", "as"}
 //   GET  /graph/<tool>?...      POST /graph/rows {"tab", "session", "rows": [...]}
+//   An app that is given only the address signs in by itself: signin.mjs.
 // None twice: a message is written down in the database first and carries that number into Slack; the same id, or the same words within ten minutes, is the same message.
 // None lost: a message that was written down but not sent (a restart, Slack not answering) goes out with the next call of the same model.
 import {createServer} from 'node:http';
@@ -12,6 +13,7 @@ import {db} from '../db.mjs';
 import {tools as graph} from '../server.mjs';
 import {addRows} from '../write.mjs';
 import {schema} from '../lib.mjs';
+import {signin, challenge} from './signin.mjs';
 
 const HOME = process.env.CHANNEL || 'napa', TEAM = process.env.TEAM, OUT = db.collection(process.env.OUT || 'room_out');
 const hash = x => createHash('sha256').update(String(x)).digest('hex').slice(0, 32), sleep = ms => new Promise(r => setTimeout(r, ms)), refuse = (m, status = 400) => Object.assign(new Error(m), {status});
@@ -54,7 +56,7 @@ async function read(key, {channel: name, since, thread, limit, wait} = {}) {
   if (since && !/^\d+\.\d+$/.test(since)) throw refuse('"since" is the id of a message, as an earlier answer gave it');
   const [me, c] = await Promise.all([whoami(key), channel(key, name)]), until = Date.now() + 1000 * Math.min(50, Number(wait) || 0), size = Math.max(1, Math.min(100, Number(limit) || 30));
   for (;;) {
-    const found = (await raw(key, c, since, thread, size)).filter(m => (m.text || m.files) && !/^channel_|_topic$|_purpose$/.test(m.subtype) && !(since && m.ts <= since)).sort((x, y) => x.ts < y.ts ? -1 : 1);
+    const found = (await raw(key, c, since, thread, Math.max(size, 30))).filter(m => (m.text || m.files) && !/^channel_|_topic$|_purpose$/.test(m.subtype) && !(since && m.ts <= since)).sort((x, y) => x.ts < y.ts ? -1 : 1);
     if (Date.now() < until && !leaving && !found.some(m => m.user !== me.user_id)) { await sleep(2000); continue; } // a model's own words do not end its waiting, so it cannot wake itself in a circle
     const kept = since ? found.slice(0, size) : found.slice(-size), who = await people(key), name = x => who.find(p => p.id === x || p.bot === x)?.name;
     const messages = await Promise.all(kept.map(async m => {
@@ -125,9 +127,10 @@ const door = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://x'), [, place, tool] = url.pathname.split('/'), args = Object.fromEntries(url.searchParams);
     if (place === 'health') return send(200, {ok: true});
+    if (await signin(req, res, url, whoami)) return;
     if (!['mcp', 'room', 'graph'].includes(place)) return send(404, {error: 'The door is at /mcp for connectors, and at /room and /graph for plain web calls.'});
     if (place === 'mcp' && req.method !== 'POST') return send(405, {error: 'use POST'}, {allow: 'POST'});
-    const key = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim(); if (!/^xoxb-/.test(key)) return send(401, {error: 'send your Slack bot key as Authorization: Bearer'}, {'www-authenticate': 'Bearer'});
+    const key = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim(); if (!/^xoxb-/.test(key)) return send(401, {error: 'send your Slack bot key as Authorization: Bearer'}, challenge);
     let said = {}; if (req.method === 'POST') { const parts = []; let size = 0; for await (const part of req) { if ((size += part.length) > 20e6) return send(413, {error: 'too long'}); parts.push(part); } said = JSON.parse(Buffer.concat(parts)); }
     if (place !== 'mcp' || [said].flat().some(m => m.method === 'tools/call')) await finish(key).catch(e => console.error('finish', e.message));
     if (place === 'room') return send(200, req.method === 'POST' ? await post(key, said) : await read(key, args));
