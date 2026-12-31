@@ -2,14 +2,16 @@
 import http from 'node:http';
 import {createHash, timingSafeEqual} from 'node:crypto';
 import {readFileSync} from 'node:fs';
+import {gzip} from 'node:zlib';
 import * as g from './graph.mjs';
 import {schema} from './lib.mjs';
-import {addRows, intake} from './write.mjs';
+import {start as startIndex} from './find.mjs';
+import {addRows, intake, tip, tips, tipDone} from './write.mjs';
 
 const num = (v, d, max) => Math.max(1, Math.min(max, Number(v) || d)), list = v => v ? v.split(',') : undefined;
 const need = (a, k) => { if (!a[k]) throw Object.assign(new Error('missing ' + k), {status: 400}); return a[k]; };
 export const tools = {
-  search: ['Find records by name, parcel number, case number or words.', {q: 'words', kind: 'optional: ' + Object.keys(schema.kinds).join(', ') + ', or row for the raw rows of the workbooks', limit: 'up to 100'}, (a, held) => g.search(need(a, 'q'), {kind: a.kind, limit: num(a.limit, 30, 100), held})],
+  search: ['Find records by name, parcel number, case number or words.', {q: 'words', kind: 'optional: ' + Object.keys(schema.kinds).join(', ') + ', or row for the raw rows of the workbooks', limit: 'up to 100'}, (a, held) => g.search(need(a, 'q'), {kind: a.kind, limit: num(a.limit, 30, 100), held, fresh: a.fresh})],
   object: ['One record with its source.', {id: 'record id'}, (a, held) => g.object(need(a, 'id'), {held})],
   walk: ['A record and everything linked to it.', {id: 'record id', depth: '1 to 3', limit: 'up to 1000', cursor: 'next page', relation: 'optional', kinds: 'optional, comma-separated'}, (a, held) => g.walk(need(a, 'id'), {depth: num(a.depth, 1, 3), limit: num(a.limit, 200, 1000), after: a.cursor, relation: a.relation, kinds: list(a.kinds), held})],
   associates: ['Every person and body a record is connected to, directly or through one shared record.', {id: 'record id', limit: 'up to 500'}, (a, held) => g.associates(need(a, 'id'), {limit: num(a.limit, 100, 500), held})],
@@ -31,7 +33,7 @@ setInterval(() => visitors.clear(), 60e3).unref();
 async function run(name, args, held) {
   const t = Date.now(), k = !held && !args.fresh && name + JSON.stringify(Object.entries(args).sort()), hit = k && cache.get(k); // fresh=1 is never answered from memory
   if (hit && hit.until > t) return hit.body;
-  const body = tools[name][2](args, held).then(x => JSON.stringify({laws: schema.laws, ...x})); if (k) { cache.set(k, {body, until: t + 60e3}); body.catch(() => cache.delete(k)); if (cache.size > 2000) cache.delete(cache.keys().next().value); }
+  const body = tools[name][2](args, held).then(x => JSON.stringify({laws: schema.laws, ...x})); if (k) { cache.set(k, {body, until: t + 300e3}); body.catch(() => cache.delete(k)); if (cache.size > 2000) cache.delete(cache.keys().next().value); }
   const s = speed[name] ||= {calls: 0, ms: []}; body.finally(() => { s.calls++; s.ms.push(Date.now() - t); if (s.ms.length > 500) s.ms.shift(); }).catch(() => {});
   return body;
 }
@@ -41,7 +43,7 @@ for (const p of Object.values(pages)) p.push(readFileSync(new URL(p[0], import.m
 
 export const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x'), args = Object.fromEntries(url.searchParams), held = signedIn(req);
-  const send = (status, body, type = 'application/json', age = 0) => { res.writeHead(status, {'content-type': type, 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'x-content-type-options': 'nosniff', 'cache-control': age && !held ? `public, max-age=${age}, s-maxage=${age}, stale-while-revalidate=600` : 'no-store', ...(status === 429 && {'retry-after': '30'})}); res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
+  const send = (status, body, type = 'application/json', age = 0) => { const small = body && /\bgzip\b/.test(req.headers['accept-encoding']); res.writeHead(status, {'content-type': type, vary: 'accept-encoding', ...(small && {'content-encoding': 'gzip'}), 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'x-content-type-options': 'nosniff', 'cache-control': age && !held ? `public, max-age=${age}, s-maxage=${age}, stale-while-revalidate=600` : 'no-store', ...(status === 429 && {'retry-after': '30'})}); const out = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body); if (!small) return res.end(out); gzip(out, {level: 5}, (e, z) => res.end(z)); };
   try {
     if (req.method === 'OPTIONS') return send(204, '');
     const who = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',').pop().trim(), n = (visitors.get(who) || 0) + (/radius|associates|path$|intake/.test(url.pathname) ? 10 : 1); visitors.set(who, n);
@@ -60,6 +62,8 @@ export const server = http.createServer(async (req, res) => {
     if (url.pathname === '/mcp') return send(405, {error: 'Send a POST'});
     const [, name, id] = url.pathname.match(/^\/api\/graph\/(\w+)(?:\/(.+))?$/) || [];
     if (name === 'rows' && req.method === 'POST') return held ? send(200, {laws: schema.laws, ...await addRows(await read(req, 20e6))}) : send(401, {error: 'Adding rows needs a key in the x-graph-key header.'});
+    if (url.pathname === '/api/tip') { if (req.method !== 'POST') return send(405, {error: 'Send a POST with {"text": "...", "link": "...", "contact": "..."}.'}); visitors.set(who, n + 60); return send(200, await tip(await read(req, 5e4))); } // from the form on the website; nobody but a signed-in model sees it
+    if (name === 'tips') return held ? send(200, req.method === 'POST' ? await tipDone(await read(req, 1e5)) : await tips()) : send(401, {error: 'Tips are read with a key in the x-graph-key header.'});
     if (name === 'intake') return send(200, await intake());
     if (id) args.id = decodeURIComponent(id);
     const tool = name === 'objects' ? 'object' : name;
@@ -67,4 +71,6 @@ export const server = http.createServer(async (req, res) => {
     return send(200, await run(tool, args, held), 'application/json', args.fresh ? 0 : 60);
   } catch (e) { const status = e.status || (e instanceof g.NotFound ? 404 : e instanceof SyntaxError ? 400 : 500); if (status === 500) console.error(JSON.stringify({severity: 'ERROR', message: e.stack, url: url.pathname})); send(status, {laws: schema.laws, error: status === 500 ? 'The graph could not answer. Try again.' : e.message}); }
 });
-if (process.argv[1] === new URL(import.meta.url).pathname) server.listen(process.env.PORT || 8080);
+if (process.argv[1] === new URL(import.meta.url).pathname) { // visitors come in when the search index is loaded, or after 20 seconds without it
+  await Promise.race([startIndex().then(b => console.log('search index of', b)).catch(e => console.error('search index', e.message)), new Promise(f => setTimeout(f, 20e3))]); server.listen(process.env.PORT || 8080);
+}

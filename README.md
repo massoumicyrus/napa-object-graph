@@ -37,19 +37,22 @@ An AI assistant can use the same questions as tools. Add this address as an MCP 
 How it behaves:
 
 - Any part of a name finds everybody who carries it.
+- A search reads every record, also the last page of a long document, and answers in milliseconds.
+- When two papers print two amounts, the page shows both.
 - A row goes in whatever it leaves out.
 - A row with `corrects: yes` puts the right value in the place of the wrong one.
 - Whatever a model deletes, hides or cuts short comes back within seconds.
 
 ## The models
 
-Each role has its own model and its own system prompt: a writer, one for pictures and video, one for social posts. The owner has one page, made for a phone, to change a prompt, how often a model wakes up, how much it may make, which company's model it is and what it may use, to talk to it, and to see what it did. The writer decides by its prompt whether to post a story. The code is in [`agents`](agents).
+Each role has its own model and its own system prompt: a writer, one for pictures and video, one for social posts. The owner has one page, made for a phone, to change a prompt, which company's model it is and what it may use, to talk to it, and to see what it did. The writer decides by its prompt whether to post a story. The code is in [`agents`](agents).
 
 ## The code
 
 | File | What it does |
 |---|---|
 | `server.mjs`, `graph.mjs`, `index.html` | The public address, the answers and the page |
+| `find.mjs` | The search index: one file made from the database every night. Without it the search asks the database |
 | `schema.json`, `lib.mjs`, `write.mjs`, `load.mjs` | The eight kinds, and how a row goes in |
 | `maps/` | How the columns of older sheets fit |
 | `guard.mjs`, `lock.sh`, `lock-test.mjs` | Puts back what was removed |

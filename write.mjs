@@ -111,7 +111,7 @@ export function loader({batch, at, commit, join: may}) {
       if (why) reasons[why.replace(/[:"].*/s, '')] = (reasons[why.replace(/[:"].*/s, '')] || 0) + 1;
       results.push({row, status, graph_id: id, reason: why || notes.join(' | ').slice(0, 500)}); if (why && cells && commit) quiet(writer.set(db.collection('rows').doc(key(`refused:${batch}:${row}`)), {id: `refused:${batch}:${row}`, kind: 'record', type: 'refused_row', refused: why, batch, at, visibility: 'public', cells})); // a refused row stays in the graph as it is printed
     }
-    if (commit) {
+    if (commit) { const now = new Date().toISOString(); for (const {n} of dirty.values()) n.at = now; for (const [, e] of links) e.at = now; // the moment it is written, by which the search index finds it
       for (const {n, held, fresh} of dirty.values()) quiet(fresh ? writer.create(col('nodes', held).doc(key(n.id)), n) : writer.set(col('nodes', held).doc(key(n.id)), n));
       for (const [ref, e] of links) quiet(writer.create(ref, e));
       await writer.flush(); for (const [ref, add] of more) quiet(writer.update(ref, add)); if (more.length) await writer.flush();
@@ -126,7 +126,7 @@ export function loader({batch, at, commit, join: may}) {
     for (const a of joins) { const id = real(a.alias), main = docs.get(id), twin = docs.get(a.alias); if (!main || !twin) continue;
       takeName(main, twin); const add = fill(main, twin, batch); delete add.joined_into; Object.assign(main, add, {joined: [...(main.joined || []), ...(twin.joined || []), {id: a.alias, basis: a.basis, src: a.src, by: a.by}].filter((x, n, all) => all.findIndex(y => y.id === x.id) === n)}); twin.joined_into = id;
       const k = edgeKey(a.alias, 'same_as', id); changed.add(main).add(twin); quiet(writer.set(col('aliases').doc(key(a.alias)), {...a, id})); quiet(writer.create(col('edges').doc(k), {id: 'edge:' + k, from: a.alias, relation: 'same_as', to: id, src: a.src, locator: a.locator, quote: a.quote || a.basis, evidence: a.evidence, by: a.by, batch, at, fn: twin.name.slice(0, 160), fk: twin.kind, tn: main.name.slice(0, 160), tk: main.kind})); count.joined = (count.joined || 0) + 1; }
-    for (const n of changed) { known.delete(n.id); quiet(writer.set(col('nodes').doc(key(n.id)), finishNode({...n, at}))); } await writer.flush();
+    for (const n of changed) { known.delete(n.id); quiet(writer.set(col('nodes').doc(key(n.id)), finishNode({...n, at: new Date().toISOString()}))); } await writer.flush();
   }
   const started = Date.now();
   async function finish(extra = {}) {
@@ -177,3 +177,12 @@ async function takeIn(source) {
   }
   return out;
 }
+
+// Tips from the public. They wait here, outside the graph, until a model has checked them: what holds goes in as rows, and the tip is marked with what became of it.
+const bad = m => Object.assign(new Error(m), {status: 400});
+export async function tip({text, link, contact} = {}) {
+  const t = {text: String(text || '').trim(), link: String(link || '').trim(), contact: String(contact || '').trim()}; if (!t.text && !t.link) throw bad('Write what you know, or give a link.'); if (t.text.length > 20000 || t.link.length > 2000 || t.contact.length > 500) throw bad('This is too long for one tip. Send it in parts.');
+  await db.collection('tips').add({...t, at: new Date().toISOString(), state: 'waiting'}); return {received: true};
+}
+export const tips = async () => ({results: (await db.collection('tips').orderBy('at', 'desc').limit(200).get()).docs.map(d => ({id: d.id, ...d.data()}))});
+export async function tipDone({id, state, by, records} = {}) { if (!id || !state || !by) throw bad('A checked tip needs id, state and by.'); await db.collection('tips').doc(String(id)).update({state, by, records: records || [], checked: new Date().toISOString()}); return {ok: true}; }
