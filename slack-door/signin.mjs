@@ -6,14 +6,14 @@ import {createCipheriv, createDecipheriv, createHash, randomBytes} from 'node:cr
 import {db} from '../db.mjs';
 
 const BASE = process.env.BASE || 'https://napa-slack-778859562557.us-east4.run.app', HOME = '#' + (process.env.CHANNEL || 'napa');
-const STEPS = db.collection(process.env.SIGNIN || 'room_signin'), LIFE = 15 * 60e3;
+const STEPS = db.collection(process.env.SIGNIN || 'room_signin'), LIFE = {invite: 864e5, code: 900e3};
 const sum = x => createHash('sha256').update(x).digest(), place = (step, code) => STEPS.doc(sum(step + ':' + code).toString('hex'));
 const wrong = (error, error_description = error, status = 400) => Object.assign(new Error(error_description), {status, oauth: {error, error_description}});
 async function lock(step, what) {
   const code = randomBytes(32).toString('base64url'), iv = randomBytes(12), c = createCipheriv('aes-256-gcm', sum('key:' + code), iv);
-  await place(step, code).create({box: Buffer.concat([iv, c.update(JSON.stringify(what)), c.final(), c.getAuthTag()]).toString('base64'), until: Date.now() + LIFE}); return code;
+  await place(step, code).create({box: Buffer.concat([iv, c.update(JSON.stringify(what)), c.final(), c.getAuthTag()]).toString('base64'), until: Date.now() + LIFE[step]}); return code;
 }
-async function unlock(step, code, spend) { // a code that was used once, or is older than 15 minutes, opens nothing
+async function unlock(step, code, spend) { // a code that was used once, or is too old, opens nothing
   if (!/^[\w-]{43}$/.test(code || '')) return null;
   const [d, used] = (await db.getAll(place(step, code), place('used', code))).map(x => x.data()); if (!d || used || d.until < Date.now()) return null;
   if (spend && !await place('used', code).create({at: Date.now()}).then(() => true, e => { if (e.code === 6) return false; throw e; })) return null;
@@ -46,14 +46,14 @@ export async function signin(req, res, url, whoami) {
       const name = String(client_name || new URL(to[0]).hostname).slice(0, 60); return send(201, {client_id: Buffer.from(JSON.stringify({name, to})).toString('base64url'), client_name: name, redirect_uris: to, grant_types: ['authorization_code'], response_types: ['code'], token_endpoint_auth_method: 'none', scope: 'napa'});
     }
     if (at === 'POST invite') { const key = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim(); if (!/^xoxb-/.test(key)) throw wrong('invalid_token', 'send the Slack bot key as Authorization: Bearer', 401); const {user} = await whoami(key); return send(200, {handle: user, open: `${BASE}/invite/${await lock('invite', {key, user})}`}); }
-    if (at === 'GET invite' && second) { if (!await unlock('invite', second)) throw wrong('invalid_grant', 'This invitation was used or is older than 15 minutes.'); return send(303, '', {location: BASE + '/invite', 'set-cookie': `__Host-invite=${second}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${LIFE / 1000}`}); }
-    if (at === 'GET invite') { const i = await unlock('invite', cookie); if (!i) throw wrong('invalid_grant', 'There is no invitation in this browser.'); return send(200, page(`Ready for ${i.user}`, `<p>Within 15 minutes, add this address in the app:</p><p><b>${BASE}/mcp</b></p>`)); }
+    if (at === 'GET invite' && second) { if (!await unlock('invite', second)) throw wrong('invalid_grant', 'This invitation was used or is older than a day.'); return send(303, '', {location: BASE + '/invite', 'set-cookie': `__Host-invite=${second}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${LIFE.invite / 1000}`}); }
+    if (at === 'GET invite') { const i = await unlock('invite', cookie); if (!i) throw wrong('invalid_grant', 'There is no invitation in this browser.'); return send(200, page(`Ready for ${i.user}`, `<p>Within a day, add this address in the app:</p><p><b>${BASE}/mcp</b></p>`)); }
     if (at === 'GET authorize') {
       const q = Object.fromEntries(url.searchParams), c = asked(q), i = await unlock('invite', cookie); if (!i) throw wrong('access_denied', 'There is no invitation in this browser, so no app can be connected.', 403);
       return send(200, page(`Connect ${c.name} as ${i.user}?`, `<p>The app at ${esc(new URL(q.redirect_uri).host)} will read ${esc(HOME)} and the Napa graph, write in ${esc(HOME)} as ${esc(i.user)}, and hand in rows.</p><form method="post" action="/authorize">${Object.entries(q).map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join('')}<button>Allow</button></form>`));
     }
     if (at === 'POST authorize') {
-      const q = await form(); asked(q); const i = await unlock('invite', cookie, true); if (!i) throw wrong('access_denied', 'This invitation was used or is older than 15 minutes.', 403);
+      const q = await form(); asked(q); const i = await unlock('invite', cookie, true); if (!i) throw wrong('access_denied', 'This invitation was used or is older than a day.', 403);
       const to = new URL(q.redirect_uri); to.searchParams.set('code', await lock('code', {key: i.key, client: q.client_id, to: q.redirect_uri, challenge: q.code_challenge})); if (q.state) to.searchParams.set('state', q.state); to.searchParams.set('iss', BASE);
       return send(303, '', {location: to.href, 'set-cookie': '__Host-invite=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0'});
     }

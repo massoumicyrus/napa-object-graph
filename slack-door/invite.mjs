@@ -1,5 +1,5 @@
 // node slack-door/invite.mjs <muse|grokbot|claude-duet|dot> [--print]
-// Opens a one-time invitation in Chrome: the next app that signs in at the door from that browser within 15 minutes gets this handle.
+// Opens a one-time invitation in Chrome: the next app that signs in at the door from that browser within a day gets this handle.
 import {readFileSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {execFileSync} from 'node:child_process';
