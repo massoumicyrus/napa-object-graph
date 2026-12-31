@@ -60,6 +60,11 @@ export function finishNode(n) {
 }
 const splitLinks = s => String(s || '').split(/\s*;\s*/).filter(Boolean).map(x => { const i = x.indexOf('>'); return i > 0 ? {relation: slug(x.slice(0, i)).replace(/-/g, '_'), to: x.slice(i + 1).trim()} : {relation: 'about', to: x}; });
 
+// Numbers a record prints that are the number of another record. The link is made only when that record is in the graph (`if_known`).
+const PRINTED = Object.entries({'parcel:': /(?<![\d-])(\d{3}-\d{3}-\d{3})(?:-\d{3})?(?![\d-])/g, 'permit:napa-county-pbes:': /(?<![\w-])((?:P|B|F|EHF|ENF)\d{2}-\d{5,6})(?!\d)/g, 'recorded-document:napa-county:': /(?<![\d-])((?:19[5-9]\d|20[0-2]\d)-0\d{6})(?!\d)/g, 'court-case:napa-superior:': /(?<![\w-])(\d{2}(?:CV|CR|TR|PR|FL|LC|UD|SC)\d{6})(?!\d)/g, 'committee:': /\b(?:FPPC|[Ff]iler|[Cc]ommittee)(?: ID| No\.?| number)?[ #:]{1,3}(\d{7})(?!\d)/g});
+const ELSEWHERE = /\b(?:Sonoma|Solano|Marin|Contra Costa|Alameda|Lake|Mendocino|Yolo|Sacramento|San Mateo|San Francisco|Santa Clara|Monterey|Los Angeles|Placer) County\b/;
+export const printed = t => PRINTED.flatMap(([p, re]) => /^(recorded|court)/.test(p) && ELSEWHERE.test(t) && !/\bNapa County\b/.test(t) ? [] : [...new Set([...t.matchAll(re)].map(m => p + m[1]))]);
+
 // One sheet row -> {nodes, edges, aliases, id} or {reject}. Every rejection says what is missing.
 export function rowToRecords(tab, row, ctx = {}) {
   const spec = schema.tabs[tab]; if (!spec) return {reject: 'unknown record type "' + tab + '"'};
@@ -84,6 +89,7 @@ export function rowToRecords(tab, row, ctx = {}) {
   else if (tab === 'event') { id ||= `event:${slug(r.body || 'napa')}:${iso(date)}:${r.item ? slug(r.item) : sha(r.title).slice(0, 12)}`; Object.assign(n, rest, {name: r.title}); }
   else if (tab === 'fact') { if (!quote && (r.type || 'fact') === 'fact') return {reject: 'missing quote'}; id ||= 'fact:' + sha(source + (quote || r.text)).slice(0, 16); Object.assign(n, rest); for (const a of splitLinks(about)) link(id, 'about', a.to); }
   for (const l of splitLinks(links)) link(id, l.relation, l.to);
+  if (tab !== 'parcel') for (const to of printed([n.name, n.text, n.number, quote].filter(Boolean).join(' | '))) if (to !== id && !edges.some(e => e.to === to)) link(id, 'cites', to, {if_known: true});
   return {id, nodes: [finishNode({id, ...n})], edges, aliases: []};
 }
 // Rows of a CSV that arrives in pieces, as objects under the names in its first line.

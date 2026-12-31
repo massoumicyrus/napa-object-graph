@@ -88,13 +88,13 @@ export function loader({batch, at, commit, visibility, join: may}) {
         fresh = true; count.aliases++; known.set(a.alias, {to: main.id}); if (live) joins.push(a); else if (commit) quiet(writer.create(col('aliases').doc(key(a.alias)), {...a, id: main.id}));
       }
       for (const r of recs) for (const e of r.edges) {
-        if (e.from === e.to) continue;
+        if (e.from === e.to || e.if_known && !find(e.to)) continue;
         for (const end of [e.from, e.to]) { const a = !find(end) && (/^parcel:\d{3}-\d{3}-\d{3}$/.test(end) ? {kind: 'parcel', type: 'parcel', apn: apn(end), name: apn(end)} : /^https?:\/\/\S/.test(end) && {kind: 'record', type: 'document', name: end, url: end.replace(/ /g, '%20')}); if (a) { const p = finishNode({id: end, ...a, src: e.src, by: e.by, batch, at, visibility}); count.nodes++; put(p, hide); dirty.get(end).fresh = true; known.set(end, {id: end, kind: a.kind, name: a.name, held: hide, data: p}); } }
         const f = find(e.from), t = find(e.to);
         if (!f || !t) { notes.push('link target not found: ' + (f ? e.to : e.from)); continue; }
         const k = edgeKey(e.from, e.relation, e.to), hidden = f.held || t.held || hide && e.visibility !== 'public';
         id ||= 'edge:' + k; if (known.has('edge:' + k)) continue; known.set('edge:' + k, 1);
-        fresh = true; count.edges++; const {visibility: _, ...body} = e;
+        fresh = true; count.edges++; const {visibility: _, if_known, ...body} = e;
         links.push([col('edges', hidden).doc(k), {id: 'edge:' + k, ...body, fn: f.name?.slice(0, 160), fk: f.kind, tn: t.name?.slice(0, 160), tk: t.kind}]);
       }
       const why = reject || (!id && (notes[0] || 'nothing to load')), status = why ? 'rejected' : 'accepted';
