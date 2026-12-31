@@ -51,13 +51,15 @@ export async function sameName(n, held, limit = 100) {
 }
 const slim = q => q.select('id', 'kind', 'type', 'name', 'names', 'nw', 'tw', 'date', 'state', 'src');
 export async function degree(id, held, kind) { return (await Promise.all(sides(held).flatMap(h => ['from', 'to'].map(async end => { let q = col('edges', h).where(end, '==', id); if (kind) q = q.where(end === 'from' ? 'tk' : 'fk', '==', kind); return (await q.count().get()).data().count; })))).reduce((a, b) => a + b, 0); }
+// The two rarest words of a question decide which records are read, so a common word never crowds out the one that matters.
+const rarest = async (w, h) => w.length < 3 ? w : (await Promise.all(w.map(async x => [x, (await Promise.all(['nw', 'tw'].map(f => col('nodes', h).where(f, 'array-contains', x).limit(20000).count().get()))).reduce((a, c) => a + c.data().count, 0)]))).sort((a, b) => a[1] - b[1] || b[0].length - a[0].length).slice(0, 2).map(x => x[0]);
 export async function search(q, {kind, limit = 30, held} = {}) {
-  const w = words(q, 8).sort((a, b) => b.length - a.length); if (!w.length) return {query: q, results: []};
+  const w = words(q, 8); if (!w.length) return {query: q, results: []};
   const name = nameKey(q), order = {person: 6, organization: 6, parcel: 5, request: 4, complaint: 4, event: 3, record: 2, fact: 1};
-  const list = await both(held, async h => (await Promise.all([rows(slim(col('nodes', h).where('names', 'array-contains', name).where('kind', 'in', ['person', 'organization'])).limit(60)), rows(slim(col('nodes', h).where('names', 'array-contains', name)).limit(60)), rows(slim(col('nodes', h).where('nw', 'array-contains', w[0])).limit(300)), rows(slim(col('nodes', h).where('tw', 'array-contains', w[0])).limit(150))])).flat());
+  const list = await both(held, async h => { const near = await rarest(w, h); return (await Promise.all([rows(slim(col('nodes', h).where('names', 'array-contains', name).where('kind', 'in', ['person', 'organization'])).limit(60)), rows(slim(col('nodes', h).where('names', 'array-contains', name)).limit(60)), ...near.flatMap(x => [rows(slim(col('nodes', h).where('nw', 'array-contains', x)).limit(300)), rows(slim(col('nodes', h).where('tw', 'array-contains', x)).limit(150))])])).flat(); });
   const score = n => { const a = new Set(n.nw), t = new Set(n.tw); let s = order[n.kind] || 0; for (const x of w) s += a.has(x) ? 10 : t.has(x) ? 3 : -100; if (nameKey(n.name) === name) s += 40; else if (n.names?.includes(name)) s += 25; return s; };
   const top = list.map(n => ({n, s: score(n)})).filter(x => x.s > 0 && (!kind || x.n.kind === kind)).sort((a, b) => b.s - a.s).slice(0, limit);
-  await Promise.all(top.slice(0, 8).map(async x => { x.links = await degree(x.n.id, held); x.s += Math.min(x.links, 60) / 2; }));
+  await Promise.all(top.slice(0, 8).map(async x => { x.links = await degree(x.n.id, held); x.s += Math.log2(x.links + 1) * 4; }));
   return {query: q, results: top.sort((a, b) => b.s - a.s).map(({n, links}) => ({...brief(n), ...(links !== undefined && {links}), src: n.src}))};
 }
 // Who a person or body is connected to: one link away, or through one shared record.
