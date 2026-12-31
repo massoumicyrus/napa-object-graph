@@ -61,13 +61,14 @@ export function loader({batch, at, commit, visibility, join: may}) {
   const quiet = p => p.catch(() => {}), dirty = new Map();
   const put = (n, held) => dirty.set(n.id, {n, held, fresh: !!dirty.get(n.id)?.fresh});
 
+  const says = e => key([e.src, e.locator, e.quote, e.note].map(x => x || '').join('|')).slice(0, 16);
   async function flush(rows) {
-    const results = [], links = [], joins = [];
+    const results = [], links = [], joins = [], more = [];
     const pick = f => rows.flatMap(r => r.recs.flatMap(f));
     await lookup(pick(x => x.nodes.map(n => n.id)), true);
     await lookup(pick(x => [...x.edges.flatMap(e => [e.from, e.to]), ...x.aliases.flatMap(a => [a.alias, a.id])]));
     const keys = [...new Set(pick(x => x.edges.map(e => edgeKey(e.from = real(e.from), e.relation, e.to = real(e.to)))))].filter(k => !known.has('edge:' + k));
-    for (const h of [false, true]) for (let i = 0; i < keys.length; i += 3000) (await db.getAll(...keys.slice(i, i + 3000).map(k => col('edges', h).doc(k)), {fieldMask: ['relation']})).forEach(d => d.exists && known.set('edge:' + d.id, 1));
+    for (const h of [false, true]) for (let i = 0; i < keys.length; i += 3000) (await db.getAll(...keys.slice(i, i + 3000).map(k => col('edges', h).doc(k)), {fieldMask: ['src', 'locator', 'quote', 'note', 'also']})).forEach(d => d.exists && known.set('edge:' + d.id, {ref: d.ref, said: new Set([d.data(), ...(d.get('also') || [])].map(says))}));
     for (const {row, recs, reject} of rows) {
       const notes = []; let id = '', fresh = false;
       for (const r of recs) for (const n of r.nodes) {
@@ -93,7 +94,11 @@ export function loader({batch, at, commit, visibility, join: may}) {
         const f = find(e.from), t = find(e.to);
         if (!f || !t) { notes.push('link target not found: ' + (f ? e.to : e.from)); continue; }
         const k = edgeKey(e.from, e.relation, e.to), hidden = f.held || t.held || hide && e.visibility !== 'public';
-        id ||= 'edge:' + k; if (known.has('edge:' + k)) continue; known.set('edge:' + k, 1);
+        id ||= 'edge:' + k; const there = known.get('edge:' + k), {src, locator, quote, note, by, date} = e;
+        if (there) { // the same link from another place in the sources: its words are added to the link
+          if (!e.if_known && (quote || note) && !there.said.has(says(e)) && there.said.size < 200) { there.said.add(says(e)); fresh = true; count.filled++; more.push([there.ref, Object.fromEntries(Object.entries({src, locator, quote, note, by, date, batch}).filter(([, v]) => v))]); }
+          continue; }
+        known.set('edge:' + k, {ref: col('edges', hidden).doc(k), said: new Set([says(e)])});
         fresh = true; count.edges++; const {visibility: _, if_known, ...body} = e;
         links.push([col('edges', hidden).doc(k), {id: 'edge:' + k, ...body, fn: f.name?.slice(0, 160), fk: f.kind, tn: t.name?.slice(0, 160), tk: t.kind}]);
       }
@@ -105,7 +110,8 @@ export function loader({batch, at, commit, visibility, join: may}) {
     if (commit) {
       for (const {n, held, fresh} of dirty.values()) quiet(fresh ? writer.create(col('nodes', held).doc(key(n.id)), n) : writer.set(col('nodes', held).doc(key(n.id)), n));
       for (const [ref, e] of links) quiet(writer.create(ref, e));
-      await writer.flush(); if (joins.length) await joinTwins(joins);
+      await writer.flush(); for (const [ref, x] of more) quiet(writer.update(ref, {also: FieldValue.arrayUnion(x)})); if (more.length) await writer.flush();
+      if (joins.length) await joinTwins(joins);
     }
     dirty.clear(); if (known.size > 1.5e6) known.clear();
     return results;
