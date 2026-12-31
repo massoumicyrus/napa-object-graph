@@ -7,7 +7,7 @@ import {db, col} from './db.mjs';
 import {key, edgeKey, finishNode, leftOut, nameKey, rowToRecords, apn, csv, schema} from './lib.mjs';
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const own = new Set(['src', 'locator', 'quote', 'date', 'evidence', 'by', 'batch', 'sheet_row', 'at', 'visibility', 'nw', 'tw', 'names', 'geohash', 'kind', 'type', 'id', 'conflicts', 'name', 'joined', 'main', 'also', 'rows']);
+const own = new Set(['src', 'locator', 'quote', 'date', 'evidence', 'by', 'batch', 'sheet_row', 'at', 'visibility', 'nw', 'tw', 'dw', 'names', 'geohash', 'kind', 'type', 'id', 'conflicts', 'name', 'joined', 'main', 'also', 'rows']);
 
 const unsaid = (rows, old) => (rows || []).map(({row, ...cells}) => ({row, ...leftOut(cells, [old])})).filter(r => Object.keys(r).length > 1); // the cells of a sheet row that the record does not say yet
 // What `n` adds to the record `old`: empty fields are filled, a differing value goes to `conflicts`, a newer state replaces the older one.

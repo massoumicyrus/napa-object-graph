@@ -57,7 +57,8 @@ export function finishNode(n) {
   n.nw = words([n.name, ...(n.names || []), n.id].join(' '), 60);
   const nw = new Set(n.nw);
   if (n.kind === 'person' || n.kind === 'organization') n.np = starts(words([n.name, ...(n.names || [])].join(' '), 60));
-  n.tw = words([n.text, n.quote, n.subject, n.number].filter(Boolean).join(' '), 120).filter(w => !nw.has(w));
+  const all = words([n.text, n.quote, n.subject, n.number].filter(Boolean).join(' '), 8000); n.tw = all.slice(0, 120).filter(w => !nw.has(w));
+  n.dw = all.slice(120).filter(w => !nw.has(w)); if (!n.dw.length) delete n.dw; // the further words of a long document: searched, not read with every result
   if (Number.isFinite(n.lat) && Number.isFinite(n.lon)) n.geohash = geohash(n.lat, n.lon); else { delete n.lat; delete n.lon; }
   return n;
 }
@@ -72,6 +73,9 @@ export const printed = t => PRINTED.flatMap(([p, re]) => /^(recorded|court)/.tes
 export const MASK = /\[(?![^\]]*\b(?:citations?|emphasis|footnotes?|quotations?|quotes|signature)\b)[^\]\n]{0,80}\b(?:omitted|withheld|left out|masked|removed|redacted)\b[^\]\n]{0,60}\]|\[(?:private|requester|owner|personal|hidden)(?:'s)? ?(?:e-?mail|phone|(?:street |home )?address|link|name|details?|number|filename|url)?(?: (?:in|retained)[^\]\n]{0,50})?\]|\((?:own |home |street )?address (?:left out|omitted|withheld)\)/i;
 export const DEFENSE = /\b(?:do|does|did|would|can|could|is|are) ?(?:not|n't) (?:(?:by|on|in|of) (?:itself|themselves|its own|their own) |itself |themselves |alone |necessarily |independently )?(?:prove[ns]?|establish(?:ed)?|imply|amount to)\b|\bcannot (?:by itself |alone )?(?:prove|establish)\b|\balone (?:does|do|is|are) not\b|\bnot (?:itself |in itself )?(?:proof|evidence) (?:of|that)\b(?! innocen)|\bno (?:evidence|proof|finding|indication) of (?:any )?(?:intent|wrongdoing|impropriety|misconduct|corruption|guilt|a crime|criminal|quid pro quo)|(?<!(?:defeats?|disproves?|rules? out|contradicts?) (?:the |any |an )?)\binnocent (?:explanation|until)|presum\w+ (?:of )?innocen|\b(?:may|might|could) (?:well )?be (?:entirely |perfectly )?(?:coincidental|a coincidence|legitimate|lawful|innocent|benign)\b|\bnot an? (?:accusation|allegation|finding) (?:of|that)\b(?! innocen)|\bnot an? (?:identified|established|documented|demonstrated|proven) \w|\bnot [^.;]{0,60}?\bor (?:proof|evidence) (?:of|that)\b|\b(?:has|have|had) not been (?:demonstrated|established|proven|proved|shown)\b|\bno \w[^.;:]{0,90}?(?<!\baccount (?:(?:was|is) )?)\b(?:established|demonstrated|proven|proved)\b|\bno (?:record|document|filing|evidence)s?\b[^.;:]{0,40}?\b(?:establish(?:es)?|proves?|shows?|demonstrates?)\b|\bbenefit of the doubt\b/i;
 export const DEFENSE_FIELD = /^(?:best_defense|innocent_explanation|record_that_would_prove_defense|disclaimer|what_it_does_not\w*)$/i; // an invented defense and nothing else; `against`, `limits` and `defeating_record` hold facts
+// Law 4: the field evidence holds one of five words. Any other label becomes the word it stands for.
+const STANDS_FOR = [['documented', /^documented$/], ['contradicted', /^contradicted/], ['verified_absent', /^(?:verified_absent|not found|no record|documented-negative|.{0,24}negative)\b|\((?:searched negatives?|searched absence|record absence|corpus absence|negative)\b/], ['estimated', /^(?:estimated|computed|computation|high\b|title-extracted|title-hit|single-source-probable|sourced-weak|derived|approximate)/], ['unresolved', /^(?=.* ).*(?:unresolved|outstanding|requires? |needs |not established|unproven|unsourced)|^(?:unresolved|lead\b|claimed|open\b|open-|unknown|unsourced|unverified|proposed|allegation|indeterminate|held$|gpt-only|still_to_establish|still to establish|letter not obtained|link-only|not searchable|document described in supplied corpus|flagged|researched)/]];
+export const label = v => { const s = String(v ?? '').trim().toLowerCase(); return s && (STANDS_FOR.find(([, re]) => re.test(s))?.[0] || 'documented'); };
 // Only the text or note of a fact is a model's own wording. A document, a quotation, a name, a source and a label are printed: no program rewords them or takes them out (law 6).
 export const wording = (o, field) => o.kind === 'fact' && !/^(?:request_text|table_row)$/.test(o.type) && /^(?:text|note)$/.test(field);
 export function breach(r, by, direct) {
@@ -82,7 +86,7 @@ export function breach(r, by, direct) {
 }
 
 // What a sheet row says that none of the records made from it carries, under the names of its columns. The loader keeps it on the record in `rows`, so a map cannot drop a column unseen.
-const bare = s => String(s ?? '').toLowerCase().replace(/&/g, 'and').replace(/[^\p{L}\p{N}]+/gu, ''), flat = v => Array.isArray(v) ? v.flatMap(flat) : v && typeof v === 'object' ? Object.values(v).flatMap(flat) : [v], own = new Set(['nw', 'tw', 'geohash', 'batch', 'at', 'sheet_row', 'visibility', 'by']);
+const bare = s => String(s ?? '').toLowerCase().replace(/&/g, 'and').replace(/[^\p{L}\p{N}]+/gu, ''), flat = v => Array.isArray(v) ? v.flatMap(flat) : v && typeof v === 'object' ? Object.values(v).flatMap(flat) : [v], own = new Set(['nw', 'tw', 'dw', 'geohash', 'batch', 'at', 'sheet_row', 'visibility', 'by']);
 export function leftOut(cells, made) {
   const said = made.flatMap(n => Object.entries(n).filter(([k]) => !own.has(k)).flatMap(([k, v]) => k === 'id' ? [v, ...v.split(':')] : flat(v))).map(bare), whole = new Set(said), all = said.join('|');
   return Object.fromEntries(Object.entries(cells).filter(([k, v]) => { const b = bare(v); return b && !DEFENSE_FIELD.test(slug(k).replace(/-/g, '_')) && !whole.has(b) && !(b.length > 7 && all.includes(b)); }).map(([k, v]) => [k.replace(/[.`~*/[\]]+/g, ' ').trim() || 'column', v]));
@@ -96,7 +100,7 @@ export function rowToRecords(tab, row, ctx = {}) {
   if (tab === 'alias' ? !r.alias_id || !r.canonical_id : tab === 'edge' && (!r.from || !r.relation || !r.to)) return {reject: 'does not say which two records'};
   const called = [r.name, r.title, r.text, r.subject, r.quote, r.address, r.apn, r.number, r.id].find(Boolean) || Object.values(r).join(' '); if (['person', 'organization'].includes(tab)) r.name ||= called; if (['record', 'event'].includes(tab)) r.title ||= called;
   const by = [r.author || ctx.author, r.session || ctx.session].filter(Boolean).join('/') || 'unknown';
-  const stamp = {src: r.source && String(r.source), locator: r.locator, quote: r.quote && String(r.quote), date: iso(r.date), evidence: r.evidence || (r.source ? 'documented' : 'unresolved'), by, batch: ctx.batch, sheet_row: ctx.row, at: ctx.at};
+  const stamp = {src: r.source && String(r.source), locator: r.locator, quote: r.quote && String(r.quote), date: iso(r.date), evidence: label(r.evidence) || (r.source ? 'documented' : 'unresolved'), by, batch: ctx.batch, sheet_row: ctx.row, at: ctx.at};
   const law = breach(tab === 'record' ? {...r, text: undefined} : r, by, ctx.direct); if (law) return {reject: law}; // the text of a record is the document's own
   if (tab === 'alias') return {id: r.alias_id, aliases: [{alias: r.alias_id, id: r.canonical_id, basis: r.basis, ...clean(stamp)}], nodes: [], edges: []};
   const edges = [], link = (from, relation, to, extra) => edges.push(clean({from, relation, to, ...stamp, quote: undefined, ...extra}));

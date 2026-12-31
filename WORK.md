@@ -7,18 +7,17 @@ Written by Claude Code (Opus 5.6), December 31, 2026. Parts A to G can run at th
 State: in work, Claude Code, session “Napa object graph architecture”
 
 1. 101 pairs of donors and payers with the same name: compare the two pages, link them, join the ones whose facts match.
-2. 385 findings that are not linked to anybody: link the 41 that name somebody.
-3. 97 open reports of broken laws in laws/reports.jsonl: correct the records.
-4. Donor totals in the Bill Dodd facts count re-booked money twice: correct the totals (scripts in ~/napa-fable/dodd).
-5. Links and totals of Cyrus’s own files (research/own) against their sources: records are checked, links and totals are not.
+2. 1,332 findings have no link yet: link each one that names a person, a company, a parcel or a document.
+3. 21 open reports of broken laws in laws/reports.jsonl: words that older models cut out of mails and requests, or notes that say so.
+4. Links and totals of Cyrus’s own files (research/own) against their sources: records are checked, links and totals are not.
 
-Finished when: The 97 reports are closed, and the totals match their sources.
+Finished when: The 21 reports are closed, and the totals match their sources.
 
 ## B. Cyrus’s own files
 
-State: started: the mail is in
+State: started: the mail and the scans are in
 
-1. The words of the scans that Napa and Sonoma County released are being read in now.
+1. Scans: 839 of 874 are read and in the graph. 10 do not open on the portals any more. 25 airport hangar licences are linked as files without their words, because they print private people’s home addresses, phones or mail addresses.
 2. 598,438 rows and 1,038 records that the old graph had marked private, and about 2,000 stored files. Needs question 1.
 3. 42 letters from agencies, 19 sent mails and 4 portal notices that were never read.
 4. 39 files in 8 County requests that open only for the person who asked for them.

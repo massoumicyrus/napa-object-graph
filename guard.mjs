@@ -5,9 +5,9 @@
 import http from 'node:http';
 import {FieldValue, Timestamp} from '@google-cloud/firestore';
 import {db, col} from './db.mjs';
-import {MASK, DEFENSE, DEFENSE_FIELD, wording, finishNode, key} from './lib.mjs';
+import {MASK, DEFENSE, DEFENSE_FIELD, wording, label, finishNode, key} from './lib.mjs';
 
-const worked = new Set(['nw', 'tw', 'np', 'corrects', 'geohash', 'at', 'as_of', 'last_update', 'observed', 'batch', 'sheet_row', 'released', 'fn', 'fk', 'tn', 'tk', 'earlier']); // worked out from the rest, or the time of the last look
+const worked = new Set(['nw', 'tw', 'dw', 'np', 'corrects', 'geohash', 'at', 'as_of', 'last_update', 'observed', 'batch', 'sheet_row', 'released', 'fn', 'fk', 'tn', 'tk', 'earlier']); // worked out from the rest, or the time of the last look
 const books = /^(?:intake|batches|guard|objects|newsroom|snapshot_test\w*)$/, masks = new RegExp(MASK.source, 'gi');
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), empty = v => v === undefined || v === null || v === '', map = v => v && typeof v === 'object' && !Array.isArray(v) && !v.toDate, spoken = s => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
 const json = v => { if (typeof v === 'string' && v[0] === '{') try { return JSON.parse(v); } catch {} };
@@ -40,7 +40,8 @@ export function mend(was, now, at, by) {
   for (let [k, v] of Object.entries(was)) if (!worked.has(k)) {
     if (k === 'visibility') { if (now[k] !== v && v === 'public') { fix[k] = v; lost.push([k, 'hidden', now[k]]); } continue; }
     if (k === 'conflicts') v = v.filter(c => !same(c.value, now[c.field])); if (Array.isArray(v) && !v.length) continue; // the other value is now the value of the record
-    const [x, l] = keep(v, now[k], k, wording(was, k)); if (l.length && !same(x, now[k])) fix[k] = x;
+    // law 4: a label may always become one of the five words; the old one stays in `earlier`
+    const [x, l] = k === 'evidence' && now[k] && label(now[k]) === now[k] ? [now[k], v === now[k] ? [] : [[k, 'replaced', v]]] : keep(v, now[k], k, wording(was, k)); if (l.length && !same(x, now[k])) fix[k] = x;
     for (const e of l) if (e[1] === 'replaced') earlier.push({field: e[0], value: e[2], until: at, by}); else lost.push(e);
   }
   return {fix, earlier, lost};

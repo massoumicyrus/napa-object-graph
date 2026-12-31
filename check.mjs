@@ -1,7 +1,7 @@
 // Checks the rules every row passes through. Run before every deploy: npm run check. With BASE set it also checks the live service.
 import assert from 'node:assert/strict';
 import {readdirSync} from 'node:fs';
-import {rowToRecords, nameKey, apn, geohash, metres, edgeKey, schema, finishNode} from './lib.mjs';
+import {rowToRecords, nameKey, apn, geohash, metres, edgeKey, schema, finishNode, label} from './lib.mjs';
 const ctx = {author: 'a', session: 's', batch: 'b', at: '2026-12-30T00:00:00Z'};
 assert.equal(nameKey('Gregory, Ryan M. (Supervisor)'), 'ryan gregory');
 assert.equal(nameKey('4300 Atlas Peak, LLC'), '4300 atlas peak llc');
@@ -26,6 +26,8 @@ const {keep, mend} = await import('./guard.mjs'), left = (a, b, f) => { const [v
 assert.deepEqual(left('Lives at 1195 Third Street', 'Lives at [street address omitted]'), ['Lives at 1195 Third Street', 'blacked out']); assert.deepEqual(left('Lives at [street address omitted]', 'Lives at 1195 Third Street'), ['Lives at 1195 Third Street', undefined]);
 assert.deepEqual(left('707-253-4421', undefined), ['707-253-4421', 'removed']); assert.deepEqual(left('Passed 5-0. Pedroza moved it.', 'Passed 5-0.'), ['Passed 5-0. Pedroza moved it.', 'cut short']); assert.equal(left('Passed 5-0. Pedroza moved it.', 'Passed 5-0. Pedr')[1], 'cut short'); assert.equal(left('Sold for $5 million to Y', 'Sold for $6 million')[1], 'replaced'); 
 // What a document prints never leaves, also when it is on the word list; a model's own remark may.
+{ const long = finishNode({id: 'x', kind: 'record', name: 'Paper', text: Array.from({length: 300}, (_, i) => 'word' + i).join(' ')}); assert.equal(long.tw.length, 120); assert.ok(long.dw.includes('word299')); assert.equal(finishNode({id: 'x', kind: 'record', name: 'x', text: 'short'}).dw, undefined); }
+{ const old = 'Documented reporting pattern; amounts open', m = mend({kind: 'fact', evidence: old}, {kind: 'fact', evidence: 'documented'}, 't', 'x'); assert.equal(m.fix.evidence, undefined); assert.equal(m.earlier[0].value, old); assert.equal(mend({kind: 'fact', evidence: 'documented'}, {kind: 'fact'}, 't', 'x').fix.evidence, 'documented'); assert.equal(label('MINUTES-EXTRACT'), 'documented'); }
 const order = 'Found no evidence of intent to conceal. Fine $6,000.', cutOrder = 'Still to establish: to conceal. Fine $6,000.'; for (const k of ['text', 'quote', 'name']) { const m = mend({kind: 'record', [k]: order}, {kind: 'record', [k]: 'Fine $6,000.'}, 't', 'x'); assert.equal(m.fix[k], order); } assert.equal(mend({kind: 'fact', quote: order}, {kind: 'fact'}, 't', 'x').fix.quote, order);
 assert.deepEqual(mend({kind: 'record', text: cutOrder}, {kind: 'record', text: order}, 't', 'x'), {fix: {}, earlier: [], lost: []}); assert.deepEqual(mend({kind: 'fact', text: 'Passed 5-0. This does not prove intent.'}, {kind: 'fact', text: 'Passed 5-0.'}, 't', 'x'), {fix: {}, earlier: [], lost: [['text', 'taken out under law 3', 'This does not prove intent.']]}); assert.equal(mend({kind: 'fact', against: 'The County approved the grading.'}, {kind: 'fact'}, 't', 'x').fix.against, 'The County approved the grading.');
 assert.deepEqual(mend({state: 'open', visibility: 'public'}, {state: 'closed', visibility: 'private'}, 't', 'x'), {fix: {visibility: 'public'}, earlier: [{field: 'state', value: 'open', until: 't', by: 'x'}], lost: [['visibility', 'hidden', 'private']]});

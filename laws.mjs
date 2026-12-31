@@ -5,7 +5,7 @@ import {db, col} from './db.mjs';
 import {MASK, DEFENSE, DEFENSE_FIELD, wording} from './lib.mjs';
 const arg = k => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : undefined; }, since = arg('--since'), out = arg('--out') && createWriteStream(arg('--out')), parts = [], count = {read: 0, records: 0, links: 0, masked: 0, defense: 0};
 async function* pages(q, n = 1000) { for (let last, page; !page || page.size === n; last = page.docs.at(-1)) { page = await (last ? q.startAfter(last) : q).limit(n).get(); yield* page.docs; } } // one long read of a big load runs into the time limit of the database
-const skip = new Set(['id', 'from', 'to', 'at', 'nw', 'tw', 'names', 'fn', 'tn', 'batch', 'by']); // fn and tn repeat the names of the two records of a link
+const skip = new Set(['id', 'from', 'to', 'at', 'nw', 'tw', 'dw', 'names', 'fn', 'tn', 'batch', 'by']); // fn and tn repeat the names of the two records of a link
 function* texts(v, path = '') {
   if (typeof v === 'string') { let j; if (v[0] === '{') try { j = JSON.parse(v); } catch {} if (j) yield* texts(j, path); else if (v) yield [path, v]; }
   else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!skip.has(k)) yield* texts(x, path ? path + '.' + k : k);
