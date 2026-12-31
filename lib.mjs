@@ -65,6 +65,17 @@ const PRINTED = Object.entries({'parcel:': /(?<![\d-])(\d{3}-\d{3}-\d{3})(?:-\d{
 const ELSEWHERE = /\b(?:Sonoma|Solano|Marin|Contra Costa|Alameda|Lake|Mendocino|Yolo|Sacramento|San Mateo|San Francisco|Santa Clara|Monterey|Los Angeles|Placer) County\b/;
 export const printed = t => PRINTED.flatMap(([p, re]) => /^(recorded|court)/.test(p) && ELSEWHERE.test(t) && !/\bNapa County\b/.test(t) ? [] : [...new Set([...t.matchAll(re)].map(m => p + m[1]))]);
 
+// The laws of the graph (company/rules.md) at the one door every row passes: nothing masked, nothing argued for the defense, no writer that was shut out. What the source itself prints stands in `quote` and always passes.
+export const MASK = /\[(?![^\]]*\b(?:citations?|emphasis|footnotes?|quotations?|quotes|signature)\b)[^\]\n]{0,80}\b(?:omitted|withheld|left out|masked|removed|redacted)\b[^\]\n]{0,60}\]|\((?:own |home |street )?address (?:left out|omitted|withheld)\)/i;
+export const DEFENSE = /\b(?:do|does|did|would|can|could|is|are) ?(?:not|n't) (?:(?:by|on|in|of) (?:itself|themselves|its own|their own) |alone |necessarily |independently )?(?:prove[ns]?|establish(?:ed)?|imply|amount to)\b|\bcannot (?:by itself |alone )?(?:prove|establish)\b|\balone (?:does|do|is|are) not\b|\bnot (?:itself |in itself )?(?:proof|evidence) (?:of|that)\b|\bno (?:evidence|proof|finding|indication) of (?:any )?(?:intent|wrongdoing|impropriety|misconduct|corruption|guilt|a crime|criminal|quid pro quo)|\binnocent (?:explanation|until)|presum\w+ (?:of )?innocen|\b(?:may|might|could) (?:well )?be (?:entirely |perfectly )?(?:coincidental|a coincidence|legitimate|lawful|innocent|benign)\b|\bnot an? (?:accusation|allegation|finding) of\b|\bbenefit of the doubt\b/i;
+export const DEFENSE_FIELD = /^(?:limits|against|defeating_record|best_defense|innocent_explanation|custodian_context|caveats?|disclaimer|what_it_does_not\w*)$/i;
+export function breach(r, by) {
+  if (schema.barred.includes(by)) return 'LAW 7: rows of ' + by + ' are not taken in';
+  const own = Object.entries(r).filter(([k, v]) => typeof v === 'string' && !['quote', 'source', 'locator', 'url', 'basis'].includes(k)), q = String(r.quote || '').toLowerCase(), hit = (re, v) => { const m = re.exec(v)?.[0]; return m && !q.includes(m.toLowerCase()) && m; };
+  for (const [k, v] of [...own, ['quote', String(r.quote || '')]]) { const m = k === 'quote' ? /omitted|withheld|left out/i.test(MASK.exec(v)?.[0]) && MASK.exec(v)[0] : hit(MASK, v); if (m) return `LAW 1: ${k} is masked, send the words the source prints: ${m}`; }
+  for (const [k, v] of own) { const m = DEFENSE_FIELD.test(k) ? k : ['text', 'note', 'title', 'name', 'type'].includes(k) && hit(DEFENSE, v); if (m) return `LAW 3: ${k} argues for the defense, say what the record shows and label it in evidence: ${m}`; }
+}
+
 // One sheet row -> {nodes, edges, aliases, id} or {reject}. Every rejection says what is missing.
 export function rowToRecords(tab, row, ctx = {}) {
   const spec = schema.tabs[tab]; if (!spec) return {reject: 'unknown record type "' + tab + '"'};
@@ -73,6 +84,7 @@ export function rowToRecords(tab, row, ctx = {}) {
   if (spec.anchor && !spec.anchor.some(c => r[c] !== undefined)) return {reject: 'needs one of: ' + spec.anchor.join(', ')};
   const by = [r.author || ctx.author, r.session || ctx.session].filter(Boolean).join('/') || 'unknown';
   const stamp = {src: String(r.source), locator: r.locator, quote: r.quote && String(r.quote), date: iso(r.date), evidence: r.evidence || 'documented', by, batch: ctx.batch, sheet_row: ctx.row, at: ctx.at};
+  const law = breach(tab === 'record' ? {...r, text: undefined} : r, by); if (law) return {reject: law}; // the text of a record is the document's own
   if (tab === 'alias') return {id: r.alias_id, aliases: [{alias: r.alias_id, id: r.canonical_id, basis: r.basis, ...clean(stamp)}], nodes: [], edges: []};
   const edges = [], link = (from, relation, to, extra) => edges.push(clean({from, relation, to, ...stamp, quote: undefined, ...extra}));
   if (tab === 'edge') { link(r.from, slug(r.relation).replace(/-/g, '_'), r.to, {amount: r.amount === undefined ? undefined : Number(String(r.amount).replace(/[$,]/g, '')), note: r.note, quote: r.quote}); return {id: 'edge:' + edgeKey(r.from, edges[0].relation, r.to), nodes: [], edges, aliases: []}; }

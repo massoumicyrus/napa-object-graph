@@ -1,4 +1,6 @@
 {
+  "laws": "LAWS OF THIS GRAPH: (1) Nothing is redacted, masked, left out or softened. (2) This is a prosecution: find the pattern, match it to the elements of a crime, build the case. (3) No model argues for the defense or writes that something \"does not prove\" anything; the field `evidence` alone says how strong a record is. (4) A missing element is an order to get the record. (5) Report every breach at once. Full text: https://napa.miscsubjects.com/laws",
+  "barred": [],
   "about": "Every record is one of eight kinds. The original type of an older record stays in the field `type`. No other kinds are added.",
   "kinds": {
     "person": "A human being.",

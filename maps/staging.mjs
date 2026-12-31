@@ -1,4 +1,4 @@
-// Napa Total Pull staging, tab "Staging": rows pulled from public portals. Street addresses are left out; the parcel number carries the place.
+// Napa Total Pull staging, tab "Staging": rows pulled from public portals. 
 import {sha, slug} from '../lib.mjs';
 import {parcels} from './shared.mjs';
 export const name = 'staging', sheet = '1Ud2uiKOSmjxU3gxI_Vsc12sbbWnTKrKpUInFm7uaDTs', author = 'Total pull fleet', session = '2026-11-23';

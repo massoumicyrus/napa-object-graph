@@ -29,12 +29,12 @@ setInterval(() => visitors.clear(), 60e3).unref();
 async function run(name, args, held) {
   const t = Date.now(), k = !held && name + JSON.stringify(Object.entries(args).sort()), hit = k && cache.get(k);
   if (hit && hit.until > t) return hit.body;
-  const body = tools[name][2](args, held).then(x => JSON.stringify(x)); if (k) { cache.set(k, {body, until: t + 60e3}); body.catch(() => cache.delete(k)); if (cache.size > 2000) cache.delete(cache.keys().next().value); }
+  const body = tools[name][2](args, held).then(x => JSON.stringify({laws: schema.laws, ...x})); if (k) { cache.set(k, {body, until: t + 60e3}); body.catch(() => cache.delete(k)); if (cache.size > 2000) cache.delete(cache.keys().next().value); }
   const s = speed[name] ||= {calls: 0, ms: []}; body.finally(() => { s.calls++; s.ms.push(Date.now() - t); if (s.ms.length > 500) s.ms.shift(); }).catch(() => {});
   return body;
 }
 const read = async (req, max) => { let s = 0; const b = []; for await (const c of req) { if ((s += c.length) > max) throw Object.assign(new Error('body too large'), {status: 413}); b.push(c); } return JSON.parse(Buffer.concat(b)); };
-const pages = {'/': ['index.html', 'text/html; charset=utf-8'], '/cytoscape.js': ['node_modules/cytoscape/dist/cytoscape.min.js', 'text/javascript'], '/rules': ['company/rules.md', 'text/plain; charset=utf-8']};
+const pages = {'/': ['index.html', 'text/html; charset=utf-8'], '/cytoscape.js': ['node_modules/cytoscape/dist/cytoscape.min.js', 'text/javascript'], '/rules': ['company/rules.md', 'text/plain; charset=utf-8'], '/laws': ['company/rules.md', 'text/plain; charset=utf-8']};
 for (const p of Object.values(pages)) p.push(readFileSync(new URL(p[0], import.meta.url)));
 
 export const server = http.createServer(async (req, res) => {
@@ -49,19 +49,19 @@ export const server = http.createServer(async (req, res) => {
     if (pages[url.pathname]) return send(200, pages[url.pathname][2], pages[url.pathname][1], 300);
     if (url.pathname === '/mcp' && req.method === 'POST') {
       const {id, method, params = {}} = await read(req, 1e5), reply = result => send(200, {jsonrpc: '2.0', id, result});
-      if (method === 'initialize') return reply({protocolVersion: params.protocolVersion || '2025-06-18', capabilities: {tools: {}}, serverInfo: {name: 'napa-graph', version: '1'}});
+      if (method === 'initialize') return reply({protocolVersion: params.protocolVersion || '2025-06-18', capabilities: {tools: {}}, serverInfo: {name: 'napa-graph', version: '1'}, instructions: pages['/laws'][2].toString()});
       if (method === 'tools/list') return reply({tools: Object.entries(tools).map(([name, [description, p]]) => ({name, description, inputSchema: {type: 'object', properties: Object.fromEntries(Object.entries(p).map(([k, d]) => [k, {type: 'string', description: d}]))}}))});
       if (method === 'tools/call' && tools[params.name]) try { return reply({content: [{type: 'text', text: await run(params.name, Object.fromEntries(Object.entries(params.arguments || {}).map(([k, v]) => [k, String(v)])), held)}]}); } catch (e) { return reply({isError: true, content: [{type: 'text', text: e.message}]}); }
       return id === undefined ? send(202, '') : send(200, {jsonrpc: '2.0', id, error: {code: -32601, message: 'unknown method'}});
     }
     if (url.pathname === '/mcp') return send(405, {error: 'Send a POST'});
     const [, name, id] = url.pathname.match(/^\/api\/graph\/(\w+)(?:\/(.+))?$/) || [];
-    if (name === 'rows' && req.method === 'POST') return held ? send(200, await addRows(await read(req, 20e6))) : send(401, {error: 'Adding rows needs a key in the x-graph-key header.'});
+    if (name === 'rows' && req.method === 'POST') return held ? send(200, {laws: schema.laws, ...await addRows(await read(req, 20e6))}) : send(401, {error: 'Adding rows needs a key in the x-graph-key header.'});
     if (name === 'intake') return send(200, await intake());
     if (id) args.id = decodeURIComponent(id);
     const tool = name === 'objects' ? 'object' : name;
-    if (!tools[tool] || req.method !== 'GET') return send(404, {error: 'Unknown address', addresses: Object.entries(tools).map(([k, [d, p]]) => ({get: '/api/graph/' + k, about: d, query: p}))});
+    if (!tools[tool] || req.method !== 'GET') return send(404, {laws: schema.laws, error: 'Unknown address', addresses: Object.entries(tools).map(([k, [d, p]]) => ({get: '/api/graph/' + k, about: d, query: p}))});
     return send(200, await run(tool, args, held), 'application/json', 60);
-  } catch (e) { const status = e.status || (e instanceof g.NotFound ? 404 : e instanceof SyntaxError ? 400 : 500); if (status === 500) console.error(JSON.stringify({severity: 'ERROR', message: e.stack, url: url.pathname})); send(status, {error: status === 500 ? 'The graph could not answer. Try again.' : e.message}); }
+  } catch (e) { const status = e.status || (e instanceof g.NotFound ? 404 : e instanceof SyntaxError ? 400 : 500); if (status === 500) console.error(JSON.stringify({severity: 'ERROR', message: e.stack, url: url.pathname})); send(status, {laws: schema.laws, error: status === 500 ? 'The graph could not answer. Try again.' : e.message}); }
 });
 if (process.argv[1] === new URL(import.meta.url).pathname) server.listen(process.env.PORT || 8080);

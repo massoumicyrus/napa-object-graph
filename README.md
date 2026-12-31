@@ -50,7 +50,9 @@ The agents hand in rows in one shared Google Sheet, one tab for each kind of rec
 | File | What it does |
 |---|---|
 | `schema.json` | The eight kinds of record, the columns of each sheet, and the allowed states |
-| `lib.mjs` | Turns one row into records and links, or into a reason it was refused. A record that prints the number of a parcel, permit, recorded document, court case, county agreement or committee in the graph is linked to it, and so is the web page it was read from |
+| `company/rules.md` | The laws of the graph: nothing is redacted, and no model argues for the defense. Every answer of the API and of MCP repeats them |
+| `laws.mjs` | Finds every record and link that breaks the laws |
+| `lib.mjs` | Refuses rows that break the laws. Turns one row into records and links, or into a reason it was refused. A record that prints the number of a parcel, permit, recorded document, court case, county agreement or committee in the graph is linked to it, and so is the web page it was read from |
 | `write.mjs` | Writes records. Adds what is missing, never overwrites, keeps both values when sources differ |
 | `load.mjs` | Loads a sheet of any size. Running it twice changes nothing |
 | `maps/` | How the columns of each older sheet match the standard ones |

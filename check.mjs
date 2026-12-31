@@ -15,6 +15,9 @@ assert.deepEqual(f, rowToRecords('fact', {text: 'x', quote: 'q', source: 'y', ab
 assert.equal(f.edges[0].to, 'parcel:049-250-009'); assert.equal(f.nodes[0].by, 'muse/s'); assert.equal(f.nodes[0].visibility, 'private');
 assert.deepEqual(rowToRecords('fact', {text: 'APN 032-160-084-000, deed 2021-0018502, plan P06-01508, (FPPC 1374964), call 707-253-4421', quote: 'q', source: 'y', about: 'z'}, ctx).edges.filter(e => e.if_known).map(e => e.to), ['parcel:032-160-084', 'permit:napa-county-pbes:P06-01508', 'recorded-document:napa-county:2021-0018502', 'committee:1374964']);
 assert.deepEqual(rowToRecords('fact', {text: 'Agreement 190123B', quote: 'q', source: 'County page https://a.org/b/', about: 'z'}, ctx).edges.filter(e => e.if_known).map(e => e.to), ['contract:napa-county:190123B', 'page:https://a.org/b']);
+const law = (x, tab = 'fact') => rowToRecords(tab, {text: 'x', quote: 'q', source: 'y', about: 'z', ...x}, ctx).reject?.slice(0, 5);
+assert.equal(law({text: 'Lives at [street address omitted]'}), 'LAW 1'); assert.equal(law({text: 'The vote does not prove intent'}), 'LAW 3'); assert.equal(law({limits: 'x'}), 'LAW 3');
+assert.equal(law({text: 'The letter says the vote does not prove intent', quote: 'this does not prove intent'}), undefined); assert.equal(law({text: '1195 Third Street, 707-253-4421, a@b.org'}), undefined);
 assert.equal(finishNode({id: 'x', type: 'matter', name: 'n'}).kind, 'event'); assert.equal(edgeKey('a', 'b', 'c').length, 64);
 for (const m of readdirSync(new URL('./maps/', import.meta.url))) if (m !== 'shared.mjs') { const x = await import('./maps/' + m); assert.ok(x.name && x.sheet && x.author && typeof x.default === 'function', m); }
 if (process.env.BASE) {
