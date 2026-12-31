@@ -7,7 +7,7 @@ git archive HEAD | tar -x -C "$D"; [ "$S" = napa-slack ] && cp "$D/slack-door/Do
 gcloud builds submit "$D" --project osxx-485115 --tag "$IMG" --gcs-source-staging-dir=gs://osxx-485115-object-graph/builds/$S --quiet >/dev/null
 case $S in
   napa-slack) gcloud run deploy $S $P --image "$IMG" --service-account $SA --memory 512Mi --max-instances 4 --update-env-vars CHANNEL=napa,TEAM=T0D1DB8U99A --no-traffic --tag next;;
-  napa-agents) gcloud run deploy $S $P --image "$IMG" --service-account $SA --max-instances 3 --timeout 3600 --update-env-vars SELF=https://napa-agents-778859562557.us-east4.run.app,FILES=https://napa-agents-778859562557.us-east4.run.app/file --no-traffic --tag next;;
+  napa-agents) gcloud run deploy $S $P --image "$IMG" --service-account $SA --max-instances 3 --timeout 3600 --update-env-vars SHEET=1M2ZT4_axv2x0X_0hAewN7eOWgUE1dA_Vz5lfjN45Np8,SELF=https://napa-agents-778859562557.us-east4.run.app,FILES=https://napa-agents-778859562557.us-east4.run.app/file --no-traffic --tag next;;
 esac
 curl -fsS "https://next---$S-c4sp4phhwq-uk.a.run.app/health"
 gcloud run services update-traffic $S $P --to-latest

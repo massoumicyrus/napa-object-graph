@@ -7,6 +7,7 @@ import {readFileSync} from 'node:fs';
 import {GoogleAuth} from 'google-auth-library';
 import {db, authClient} from '../db.mjs';
 import {once, told, teach, versions} from './run.mjs';
+import {takeIn} from './take-in.mjs';
 
 const {OWNER_HASH, BUCKET} = process.env, auth = authClient || new GoogleAuth({scopes: 'https://www.googleapis.com/auth/devstorage.read_only'}), page = readFileSync(new URL('page.html', import.meta.url));
 const agents = db.collection('agents'), now = () => new Date().toISOString(), rows = async q => (await q.get()).docs.map(d => ({...d.data(), id: d.id}));
@@ -33,6 +34,14 @@ const ACTS = {
   async versions({id}) { const old = (await rows(db.collection('agent_versions').where('agent', '==', id).limit(300))).filter(v => v.was?.prompt).map(v => ({at: v.at, by: v.by, text: v.was.prompt})).sort((a, b) => a.at < b.at ? 1 : -1); return {versions: [...(await versions(id)).slice(1), ...old].map(({at, by, text}) => ({at, by, text})).slice(0, 60)}; },
 };
 
+// The work that needs no model, every five minutes (Cloud Scheduler calls /clock). A call in between does nothing, so nothing runs twice at once.
+const JOBS = {'sheet to graph': takeIn, models: once};
+async function clock() {
+  const ref = db.collection('agent_clock').doc('jobs'), mine = await db.runTransaction(async t => { const d = (await t.get(ref)).data(); if (d && Date.now() - Date.parse(d.at) < 240e3) return false; t.set(ref, {at: now()}); return true; }); if (!mine) return {ok: true, already: true};
+  const out = {}; await Promise.all(Object.entries(JOBS).map(async ([name, job]) => { const t = Date.now(); try { out[name] = {done: await job() ?? true, seconds: (Date.now() - t) / 1000}; } catch (e) { console.error(JSON.stringify({severity: 'ERROR', message: `${name}: ${e.stack}`})); out[name] = {failed: e.message}; } }));
+  console.log(JSON.stringify({clock: out})); return {ok: true, ...out};
+}
+
 createServer(async (req, res) => {
   const send = (code, body, type = 'application/json; charset=utf-8', more = {}) => { res.writeHead(code, {'content-type': type, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex', ...more}); res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
   try {
@@ -42,6 +51,7 @@ createServer(async (req, res) => {
     const file = pathname.match(/^\/file\/([a-f0-9]{32}\.(png|jpg|webp|mp4))$/);
     if (file) { const got = await auth.getAccessToken(), token = got.token || got, r = await fetch(`https://storage.googleapis.com/storage/v1/b/${BUCKET}/o/${encodeURIComponent('company/' + file[1])}?alt=media`, {headers: {authorization: `Bearer ${token}`}}); if (!r.ok) return send(404, {error: 'no such file'}); return send(200, Buffer.from(await r.arrayBuffer()), {png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', mp4: 'video/mp4'}[file[2]], {'cache-control': 'public, max-age=31536000, immutable'}); }
     if (pathname === '/work' && req.method === 'POST') { await once(); return send(200, {ok: true}); } // looks once whether a model has something to do; whoever calls it can change nothing
+    if (pathname === '/clock' && req.method === 'POST') return send(200, await clock());
     if (pathname !== '/api' || req.method !== 'POST') return send(404, {error: 'nothing here'});
     if (!owner(req.headers.authorization)) return send(401, {error: 'open the page with your own link'});
     let raw = ''; for await (const part of req) if ((raw += part).length > 5e5) return send(413, {error: 'too long'});
