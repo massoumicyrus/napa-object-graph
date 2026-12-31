@@ -6,5 +6,6 @@ IMG=us-east4-docker.pkg.dev/osxx-485115/object-graph/napa-graph:$(date +%Y%m%d%H
 npm run check
 gcloud builds submit . --project osxx-485115 --tag "$IMG" --gcs-source-staging-dir=gs://$B/builds/napa-graph --quiet >/dev/null
 gcloud run services update napa-graph $P --image "$IMG"
+gcloud run deploy napa-guard $P --image "$IMG" --service-account $SA --no-allow-unauthenticated --command node --args guard.mjs --concurrency 40 --max-instances 10 --cpu 1 --memory 512Mi
 gcloud run jobs deploy napa-load $P --image "$IMG" --service-account $SA --cpu 2 --memory 4Gi --max-retries 1 --task-timeout 1h --add-volume name=sheets,type=cloud-storage,bucket=$B --add-volume-mount volume=sheets,mount-path=/data --command node --args load.mjs
 BASE=https://napa.miscsubjects.com npm run check

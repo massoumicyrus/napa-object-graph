@@ -5,9 +5,8 @@ import {key, words, nameKey, geohash, metres, schema} from './lib.mjs';
 
 const hideFields = ['nw', 'tw', 'names'];
 const show = n => { const o = {...n}; for (const f of hideFields) delete o[f]; if (typeof o.props === 'string') try { o.props = JSON.parse(o.props); } catch {} return o; };
-const brief = n => ({id: n.id, kind: n.kind, type: n.type, name: n.name, ...(n.date && {date: n.date}), ...(n.state && {state: n.state}), ...(n.lat !== undefined && {lat: n.lat, lon: n.lon})});
-const sides = held => held ? [false, true] : [false];
-// A record that has a newer version awaiting review appears once: signed-in readers get the newer version.
+const brief = n => ({id: n.id, kind: n.kind, type: n.type, name: n.name, ...(n.joined_into && {joined_into: n.joined_into}), ...(n.date && {date: n.date}), ...(n.state && {state: n.state}), ...(n.lat !== undefined && {lat: n.lat, lon: n.lon})});
+const sides = held => held ? [true, false] : [false]; // the public record stands last, so it wins over a waiting copy
 const both = async (held, f) => { const all = (await Promise.all(sides(held).map(f))).flat(), last = new Map(all.map(x => [x.id, x])); return all.some(x => !x?.id) ? all : [...last.values()]; };
 const rows = async q => (await q.get()).docs.map(d => d.data());
 export class NotFound extends Error {}
@@ -16,24 +15,27 @@ export async function resolve(id, held) {
   for (let i = 0; i < 6; i++) {
     const k = key(id), [alias, ...nodes] = await db.getAll(col('aliases').doc(k), ...sides(held).map(h => col('nodes', h).doc(k)));
     const n = nodes.findLast(d => d.exists); if (n) return n.data();
-    if (!alias.exists) break; id = alias.data().id;
+    if (!alias.exists) { const row = await db.collection('rows').doc(k).get(); if (row.exists) return row.data(); break; } // a raw row of a workbook
+    id = alias.data().id;
   }
   throw new NotFound('No record has the id ' + id);
 }
-// Links of one record, both directions. `after` is the cursor from the previous page.
+// The record and the records joined to it as the same person or body. Each keeps its own page; the links of all of them show on every one.
+const family = async (n, held) => { const m = n.joined_into ? await resolve(n.joined_into, held).catch(() => n) : n; return [...new Set([n.id, m.id, ...(m.joined || []).map(j => j.id)])].slice(0, 40); };
+// Links of one record or of a family, both directions. `after` is the cursor from the previous page.
 export async function links(id, {limit = 200, after, relation, kinds, held} = {}) {
-  const page = (h, end) => { let q = col('edges', h).where(end, '==', id); if (kinds) q = q.where(end === 'from' ? 'tk' : 'fk', 'in', kinds); if (relation) q = q.where('relation', '==', relation); q = q.orderBy(FieldPath.documentId()); if (after) q = q.startAfter(after); return q.limit(limit + 1).get().then(s => s.docs.map(d => ({...d.data(), _k: d.id}))); };
-  const all = (await Promise.all(sides(held).flatMap(h => [page(h, 'from'), page(h, 'to')]))).flat().sort((a, b) => a._k < b._k ? -1 : a._k > b._k ? 1 : 0);
+  const page = (h, end, i) => { let q = col('edges', h).where(end, '==', i); if (kinds) q = q.where(end === 'from' ? 'tk' : 'fk', 'in', kinds); if (relation) q = q.where('relation', '==', relation); q = q.orderBy(FieldPath.documentId()); if (after) q = q.startAfter(after); return q.limit(limit + 1).get().then(s => s.docs.map(d => ({...d.data(), _k: d.id}))); };
+  const all = (await Promise.all([].concat(id).flatMap(i => sides(held).flatMap(h => [page(h, 'from', i), page(h, 'to', i)])))).flat().sort((a, b) => a._k < b._k ? -1 : a._k > b._k ? 1 : 0);
   const seen = new Set(), out = all.filter(e => !seen.has(e._k) && seen.add(e._k)), next = out.length > limit ? out[limit - 1]._k : null;
   return {links: out.slice(0, limit).map(({_k, ...e}) => e), next};
 }
 export async function object(id, {held} = {}) {
-  const n = await resolve(id, held), kinds = Object.keys(schema.kinds), [twins, ...by] = await Promise.all([n.joined ? db.getAll(...n.joined.map(j => db.collection('joined').doc(key(j.id)))) : [], ...kinds.map(k => degree(n.id, held, k))]);
+  const n = await resolve(id, held), ids = await family(n, held), kinds = Object.keys(schema.kinds), [twins, ...by] = await Promise.all([n.joined ? db.getAll(...n.joined.map(j => db.collection('joined').doc(key(j.id)))) : [], ...kinds.map(k => degree(ids, held, k))]);
   return {object: {...show(n), ...(twins.length && {joined_records: twins.filter(d => d.exists).map(d => show(d.data()))}), degree: by.reduce((a, b) => a + b, 0), links_by_kind: Object.fromEntries(kinds.map((k, i) => [k, by[i]]).filter(([, v]) => v))}};
 }
 // The record, everything linked to it, and other records filed under exactly the same name (listed apart, never merged).
 export async function walk(id, {depth = 1, limit = 200, after, relation, kinds, held} = {}) {
-  const root = await resolve(id, held), objects = {}, distances = {}, relationships = new Map(); let ring = [root.id], next = null; distances[root.id] = 0;
+  const root = await resolve(id, held), ids = await family(root, held), objects = {}, distances = Object.fromEntries(ids.map(i => [i, 0])), relationships = new Map(); let ring = [ids], next = null;
   for (let d = 1; d <= Math.min(depth, 3) && ring.length && Object.keys(objects).length < limit; d++) {
     const pages = await Promise.all(ring.slice(0, 40).map(i => links(i, {limit: d === 1 ? limit : 40, after: d === 1 ? after : undefined, relation, kinds, held})));
     if (d === 1) next = pages[0].next; ring = [];
@@ -49,24 +51,31 @@ export async function sameName(n, held, limit = 100) {
   const found = await both(held, h => rows(col('nodes', h).where('names', 'array-contains-any', n.names.slice(0, 30)).limit(limit)));
   return {note: 'Filed under exactly the same name. Not confirmed to be the same person or body.', records: found.filter(x => x.id !== n.id).map(x => ({...brief(x), text: x.text?.slice(0, 300), src: x.src}))};
 }
-const slim = q => q.select('id', 'kind', 'type', 'name', 'names', 'nw', 'tw', 'date', 'state', 'src');
-export async function degree(id, held, kind) { return (await Promise.all(sides(held).flatMap(h => ['from', 'to'].map(async end => { let q = col('edges', h).where(end, '==', id); if (kind) q = q.where(end === 'from' ? 'tk' : 'fk', '==', kind); return (await q.count().get()).data().count; })))).reduce((a, b) => a + b, 0); }
+const slim = q => q.select('id', 'kind', 'type', 'name', 'names', 'nw', 'tw', 'date', 'state', 'src', 'joined_into');
+export async function degree(id, held, kind) { return (await Promise.all([].concat(id).flatMap(i => sides(held).flatMap(h => ['from', 'to'].map(async end => { let q = col('edges', h).where(end, '==', i); if (kind) q = q.where(end === 'from' ? 'tk' : 'fk', '==', kind); return (await q.count().get()).data().count; }))))).reduce((a, b) => a + b, 0); }
 // The two rarest words of a question decide which records are read, so a common word never crowds out the one that matters.
 const rarest = async (w, h) => w.length < 3 ? w : (await Promise.all(w.map(async x => [x, (await Promise.all(['nw', 'tw'].map(f => col('nodes', h).where(f, 'array-contains', x).limit(20000).count().get()))).reduce((a, c) => a + c.data().count, 0)]))).sort((a, b) => a[1] - b[1] || b[0].length - a[0].length).slice(0, 2).map(x => x[0]);
+// The raw rows of the workbooks stand in a collection of their own, so that they never crowd out a record. They are searched on kind=row, or when little else is found.
+async function rawRows(w, limit) {
+  const near = [...w].sort((a, b) => b.length - a.length).slice(0, 2), found = await Promise.all(near.map(x => rows(db.collection('rows').where('tw', 'array-contains', x).select('id', 'kind', 'type', 'name', 'text', 'tw', 'src').limit(400))));
+  return [...new Map(found.flat().map(n => [n.id, n])).values()].filter(n => w.every(x => n.tw.includes(x))).slice(0, limit).map(n => ({...brief(n), text: n.text?.slice(0, 500), src: n.src}));
+}
 export async function search(q, {kind, limit = 30, held} = {}) {
   const w = words(q, 8); if (!w.length) return {query: q, results: []};
+  if (kind === 'row') return {query: q, results: await rawRows(w, limit)};
   const name = nameKey(q), order = {person: 6, organization: 6, parcel: 5, request: 4, complaint: 4, event: 3, record: 2, fact: 1};
   const list = await both(held, async h => { const near = await rarest(w, h); return (await Promise.all([rows(slim(col('nodes', h).where('names', 'array-contains', name).where('kind', 'in', ['person', 'organization'])).limit(60)), rows(slim(col('nodes', h).where('names', 'array-contains', name)).limit(60)), ...near.flatMap(x => [rows(slim(col('nodes', h).where('nw', 'array-contains', x)).limit(300)), rows(slim(col('nodes', h).where('tw', 'array-contains', x)).limit(150))])])).flat(); });
-  const score = n => { const a = new Set(n.nw), t = new Set(n.tw); let s = order[n.kind] || 0; for (const x of w) s += a.has(x) ? 10 : t.has(x) ? 3 : -100; if (nameKey(n.name) === name) s += 40; else if (n.names?.includes(name)) s += 25; return s; };
+  const score = n => { const a = new Set(n.nw), t = new Set(n.tw); let s = (order[n.kind] || 0) - (n.joined_into ? 20 : 0); for (const x of w) s += a.has(x) ? 10 : t.has(x) ? 3 : -100; if (nameKey(n.name) === name) s += 40; else if (n.names?.includes(name)) s += 25; return s; };
   const top = list.map(n => ({n, s: score(n)})).filter(x => x.s > 0 && (!kind || x.n.kind === kind)).sort((a, b) => b.s - a.s).slice(0, limit);
   await Promise.all(top.filter((x, i) => i < 8 || x.s === top[7].s).map(async x => { x.links = await degree(x.n.id, held); x.s += Math.log2(x.links + 1) * 4; }));
-  return {query: q, results: top.sort((a, b) => b.s - a.s).map(({n, links}) => ({...brief(n), ...(links !== undefined && {links}), src: n.src}))};
+  const raw = !kind && top.length < 5 ? await rawRows(w, 10) : [];
+  return {query: q, results: top.sort((a, b) => b.s - a.s).map(({n, links}) => ({...brief(n), ...(links !== undefined && {links}), src: n.src})), ...(raw.length && {raw_rows: raw})};
 }
 // Who a person or body is connected to: one link away, or through one shared record.
 export async function associates(id, {limit = 100, held} = {}) {
-  const root = await resolve(id, held), people = ['person', 'organization'], shared = Object.keys(schema.kinds).filter(k => !people.includes(k)), first = (await Promise.all([links(root.id, {limit: 500, kinds: people, held}), links(root.id, {limit: 200, kinds: shared, held})])).flatMap(x => x.links), out = new Map(), add = (i, name, kind, via) => { if (i === root.id || !['person', 'organization'].includes(kind)) return; const a = out.get(i) || {id: i, name, kind, via: []}; if (a.via.length < 12) a.via.push(via); a.count = (a.count || 0) + 1; out.set(i, a); };
+  const root = await resolve(id, held), mine = await family(root, held), people = ['person', 'organization'], shared = Object.keys(schema.kinds).filter(k => !people.includes(k)), first = (await Promise.all([links(mine, {limit: 500, kinds: people, held}), links(mine, {limit: 200, kinds: shared, held})])).flatMap(x => x.links), out = new Map(), add = (i, name, kind, via) => { if (mine.includes(i) || !['person', 'organization'].includes(kind)) return; const a = out.get(i) || {id: i, name, kind, via: []}; if (a.via.length < 12) a.via.push(via); a.count = (a.count || 0) + 1; out.set(i, a); };
   const other = (e, me) => e.from === me ? [e.to, e.tn, e.tk] : [e.from, e.fn, e.fk], through = new Map();
-  for (const e of first) { const [i, name, kind] = other(e, root.id); add(i, name, kind, {relation: e.relation, src: e.src}); if (!['person', 'organization'].includes(kind)) through.set(i, {name, relation: e.relation}); }
+  for (const e of first) { const [i, name, kind] = other(e, mine.includes(e.from) ? e.from : e.to); add(i, name, kind, {relation: e.relation, src: e.src}); if (!['person', 'organization'].includes(kind)) through.set(i, {name, relation: e.relation}); }
   await Promise.all([...through].slice(0, 200).map(async ([i, t]) => { const l = (await links(i, {limit: 30, held})); if (l.next) return; for (const e of l.links) { const [j, name, kind] = other(e, i); add(j, name, kind, {through: i, name: t.name, relations: [t.relation, e.relation]}); } }));
   return {root: brief(root), associates: [...out.values()].sort((a, b) => b.count - a.count).slice(0, limit)};
 }
@@ -102,7 +111,9 @@ export async function changes({since, limit = 100, held} = {}) {
 }
 export async function totals() {
   const n = async q => (await q.count().get()).data().count, kinds = Object.keys(schema.kinds);
-  const [links, awaiting, ...by] = await Promise.all([n(col('edges')), n(col('nodes', true)), ...kinds.map(k => n(col('nodes').where('kind', '==', k)))]);
-  return {records: by.reduce((a, b) => a + b, 0), links, awaiting_review: awaiting, by_kind: Object.fromEntries(kinds.map((k, i) => [k, by[i]]))};
+  const [links, awaiting, raw, ...by] = await Promise.all([n(col('edges')), n(col('nodes', true)), n(db.collection('rows')), ...kinds.map(k => n(col('nodes').where('kind', '==', k)))]);
+  return {records: by.reduce((a, b) => a + b, 0), links, raw_rows: raw, awaiting_review: awaiting, by_kind: Object.fromEntries(kinds.map((k, i) => [k, by[i]]))};
 }
 export const batches = async () => ({batches: await rows(db.collection('batches').orderBy('at', 'desc').limit(50))});
+// Everything that was deleted, hidden, blacked out or cut short since the lock was put on (guard.mjs), newest first.
+export const guard = async ({limit = 100, id} = {}) => ({note: 'Each of these was put back as soon as it happened.', results: await rows((id ? db.collection('guard').where('id', '==', id) : db.collection('guard').orderBy('at', 'desc')).limit(limit))});

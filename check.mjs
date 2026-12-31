@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {readdirSync} from 'node:fs';
 import {rowToRecords, nameKey, apn, geohash, metres, edgeKey, schema, finishNode} from './lib.mjs';
-const ctx = {author: 'a', session: 's', batch: 'b', at: '2026-12-30T00:00:00Z', visibility: 'private'};
+const ctx = {author: 'a', session: 's', batch: 'b', at: '2026-12-30T00:00:00Z'};
 assert.equal(nameKey('Gregory, Ryan M. (Supervisor)'), 'ryan gregory');
 assert.equal(nameKey('4300 Atlas Peak, LLC'), '4300 atlas peak llc');
 assert.equal(apn('032-160-086-000'), '032-160-086'); assert.equal(apn('12345'), null);
@@ -12,13 +12,19 @@ assert.match(rowToRecords('fact', {text: 'x', quote: 'x', source: 'y'}, ctx).rej
 assert.match(rowToRecords('person', {name: 'A B'}, ctx).reject, /source/);
 const f = rowToRecords('fact', {text: 'x', quote: 'q', source: 'y', about: 'parcel:049-250-009', author: 'muse'}, ctx);
 assert.deepEqual(f, rowToRecords('fact', {text: 'x', quote: 'q', source: 'y', about: 'parcel:049-250-009', author: 'muse'}, ctx));
-assert.equal(f.edges[0].to, 'parcel:049-250-009'); assert.equal(f.nodes[0].by, 'muse/s'); assert.equal(f.nodes[0].visibility, 'private');
+assert.equal(f.edges[0].to, 'parcel:049-250-009'); assert.equal(f.nodes[0].by, 'muse/s'); assert.equal(f.nodes[0].visibility, 'public'); assert.equal(rowToRecords('fact', {text: 'x', quote: 'q', source: 'y', about: 'z', visibility: 'private'}, ctx).nodes[0].visibility, 'public');
 assert.deepEqual(rowToRecords('fact', {text: 'APN 032-160-084-000, deed 2021-0018502, plan P06-01508, (FPPC 1374964), call 707-253-4421', quote: 'q', source: 'y', about: 'z'}, ctx).edges.filter(e => e.if_known).map(e => e.to), ['parcel:032-160-084', 'permit:napa-county-pbes:P06-01508', 'recorded-document:napa-county:2021-0018502', 'committee:1374964']);
 assert.deepEqual(rowToRecords('fact', {text: 'Agreement 190123B', quote: 'q', source: 'County page https://a.org/b/', about: 'z'}, ctx).edges.filter(e => e.if_known).map(e => e.to), ['contract:napa-county:190123B', 'page:https://a.org/b']);
 const law = (x, tab = 'fact') => rowToRecords(tab, {text: 'x', quote: 'q', source: 'y', about: 'z', ...x}, ctx).reject?.slice(0, 5);
 assert.equal(law({text: 'Lives at [street address omitted]'}), 'LAW 1'); assert.equal(law({text: 'The vote does not prove intent'}), 'LAW 3'); assert.equal(law({limits: 'x'}), 'LAW 3');
 assert.equal(law({text: 'The letter says the vote does not prove intent', quote: 'this does not prove intent'}), undefined); assert.equal(law({text: '1195 Third Street, 707-253-4421, a@b.org'}), undefined);
 assert.equal(finishNode({id: 'x', type: 'matter', name: 'n'}).kind, 'event'); assert.equal(edgeKey('a', 'b', 'c').length, 64);
+// The lock: nothing leaves a record.
+const {keep, mend} = await import('./guard.mjs'), left = (a, b, f) => { const [v, l] = keep(a, b, f); return [v, l[0]?.[1]]; };
+assert.deepEqual(left('Lives at 1195 Third Street', 'Lives at [street address omitted]'), ['Lives at 1195 Third Street', 'blacked out']); assert.deepEqual(left('Lives at [street address omitted]', 'Lives at 1195 Third Street'), ['Lives at 1195 Third Street', undefined]);
+assert.deepEqual(left('707-253-4421', undefined), ['707-253-4421', 'removed']); assert.deepEqual(left('Passed 5-0. Pedroza moved it.', 'Passed 5-0.'), ['Passed 5-0. Pedroza moved it.', 'cut short']); assert.equal(left('Passed 5-0. Pedroza moved it.', 'Passed 5-0. Pedr')[1], 'cut short'); assert.equal(left('Sold for $5 million to Y', 'Sold for $6 million')[1], 'replaced'); assert.deepEqual(left('Passed 5-0. This does not prove intent.', 'Passed 5-0.'), ['Passed 5-0.', 'taken out under law 3']);
+assert.deepEqual(mend({state: 'open', visibility: 'public'}, {state: 'closed', visibility: 'private'}, 't', 'x'), {fix: {visibility: 'public'}, earlier: [{field: 'state', value: 'open', until: 't', by: 'x'}], lost: [['visibility', 'hidden', 'private']]});
+const {db} = await import('./db.mjs'); assert.throws(() => db.doc('nodes/x').delete(), /Nothing is ever deleted/); assert.throws(() => db.batch().delete(db.doc('nodes/x')), /Nothing is ever deleted/);
 for (const m of readdirSync(new URL('./maps/', import.meta.url))) if (m !== 'shared.mjs') { const x = await import('./maps/' + m); assert.ok(x.name && x.sheet && x.author && typeof x.default === 'function', m); }
 if (process.env.BASE) {
   const get = async p => { const t = Date.now(), r = await fetch(process.env.BASE + p); return {status: r.status, ms: Date.now() - t, body: await r.json()}; };

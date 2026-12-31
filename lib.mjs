@@ -49,8 +49,7 @@ export function finishNode(n) {
   n = clean(n); n.kind ||= kind(n.type); n.type ||= n.kind; n.visibility ||= 'public';
   n.name = String((n.name !== n.id && n.name) || n.title || n.subject || n.text || n.id).slice(0, 300);
   for (const f of ['lat', 'lon', 'acres']) if (typeof n[f] === 'string') n[f] = Number(n[f].replace(/,/g, ''));
-  if (n.conflicts && !(n.conflicts = n.conflicts.filter(c => JSON.stringify(c.value) !== JSON.stringify(n[c.field]))).length) delete n.conflicts; // only values that really differ
-  n.names = [...new Set([...(n.names || []), ...(n.kind === 'person' || n.kind === 'organization' ? [n.name] : [])].map(nameKey).filter(Boolean))].slice(0, 40);
+  n.names = [...new Set([...(n.names || []), ...(n.kind === 'person' || n.kind === 'organization' ? [n.name] : [])].map(nameKey).filter(Boolean))];
   if (!n.names.length) delete n.names;
   n.nw = words([n.name, ...(n.names || []), n.id].join(' '), 60);
   const nw = new Set(n.nw);
@@ -66,7 +65,7 @@ const ELSEWHERE = /\b(?:Sonoma|Solano|Marin|Contra Costa|Alameda|Lake|Mendocino|
 export const printed = t => PRINTED.flatMap(([p, re]) => /^(recorded|court)/.test(p) && ELSEWHERE.test(t) && !/\bNapa County\b/.test(t) ? [] : [...new Set([...t.matchAll(re)].map(m => p + m[1]))]);
 
 // The laws of the graph (company/rules.md) at the one door every row passes: nothing masked, nothing argued for the defense, no writer that was shut out. What the source itself prints stands in `quote` and always passes.
-export const MASK = /\[(?![^\]]*\b(?:citations?|emphasis|footnotes?|quotations?|quotes|signature)\b)[^\]\n]{0,80}\b(?:omitted|withheld|left out|masked|removed|redacted)\b[^\]\n]{0,60}\]|\((?:own |home |street )?address (?:left out|omitted|withheld)\)/i;
+export const MASK = /\[(?![^\]]*\b(?:citations?|emphasis|footnotes?|quotations?|quotes|signature)\b)[^\]\n]{0,80}\b(?:omitted|withheld|left out|masked|removed|redacted)\b[^\]\n]{0,60}\]|\[(?:private|requester|owner|personal|hidden)(?:'s)? ?(?:e-?mail|phone|(?:street |home )?address|link|name|details?|number|filename|url)?(?: (?:in|retained)[^\]\n]{0,50})?\]|\((?:own |home |street )?address (?:left out|omitted|withheld)\)/i;
 export const DEFENSE = /\b(?:do|does|did|would|can|could|is|are) ?(?:not|n't) (?:(?:by|on|in|of) (?:itself|themselves|its own|their own) |alone |necessarily |independently )?(?:prove[ns]?|establish(?:ed)?|imply|amount to)\b|\bcannot (?:by itself |alone )?(?:prove|establish)\b|\balone (?:does|do|is|are) not\b|\bnot (?:itself |in itself )?(?:proof|evidence) (?:of|that)\b(?! innocen)|\bno (?:evidence|proof|finding|indication) of (?:any )?(?:intent|wrongdoing|impropriety|misconduct|corruption|guilt|a crime|criminal|quid pro quo)|(?<!(?:defeats?|disproves?|rules? out|contradicts?) (?:the |any |an )?)\binnocent (?:explanation|until)|presum\w+ (?:of )?innocen|\b(?:may|might|could) (?:well )?be (?:entirely |perfectly )?(?:coincidental|a coincidence|legitimate|lawful|innocent|benign)\b|\bnot an? (?:accusation|allegation|finding) of\b(?! innocen)|\bbenefit of the doubt\b/i;
 export const DEFENSE_FIELD = /^(?:limits|against|defeating_record|best_defense|innocent_explanation|custodian_context|cuts_against|record_that_would_prove_defense|caveats?|disclaimer|what_it_does_not\w*)$/i;
 export function breach(r, by) {
@@ -89,7 +88,7 @@ export function rowToRecords(tab, row, ctx = {}) {
   const edges = [], link = (from, relation, to, extra) => edges.push(clean({from, relation, to, ...stamp, quote: undefined, ...extra}));
   if (tab === 'edge') { link(r.from, slug(r.relation).replace(/-/g, '_'), r.to, {amount: r.amount === undefined ? undefined : Number(String(r.amount).replace(/[$,]/g, '')), note: r.note, quote: r.quote}); return {id: 'edge:' + edgeKey(r.from, edges[0].relation, r.to), nodes: [], edges, aliases: []}; }
   const {id: given, source, locator, quote, date, evidence, links, author, session, about, names, organization_id, status, graph_id, reason, visibility, ...rest} = r;
-  const n = {...stamp, visibility: visibility || ctx.visibility, names: names && String(names).split(/\s*;\s*/), kind: tab, type: tab};
+  const n = {...stamp, names: names && String(names).split(/\s*;\s*/), kind: tab, type: tab};
   let id = given;
   if (tab === 'person') { id ||= 'person:' + slug(r.name); Object.assign(n, rest); if (organization_id) link(id, 'role_at', organization_id, {note: r.role}); }
   else if (tab === 'organization') { id ||= 'organization:' + slug(r.name); Object.assign(n, rest); }

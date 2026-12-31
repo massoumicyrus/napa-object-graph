@@ -9,7 +9,7 @@ import {addRows, intake} from './write.mjs';
 const num = (v, d, max) => Math.max(1, Math.min(max, Number(v) || d)), list = v => v ? v.split(',') : undefined;
 const need = (a, k) => { if (!a[k]) throw Object.assign(new Error('missing ' + k), {status: 400}); return a[k]; };
 export const tools = {
-  search: ['Find records by name, parcel number, case number or words.', {q: 'words', kind: 'optional: ' + Object.keys(schema.kinds).join(', '), limit: 'up to 100'}, (a, held) => g.search(need(a, 'q'), {kind: a.kind, limit: num(a.limit, 30, 100), held})],
+  search: ['Find records by name, parcel number, case number or words.', {q: 'words', kind: 'optional: ' + Object.keys(schema.kinds).join(', ') + ', or row for the raw rows of the workbooks', limit: 'up to 100'}, (a, held) => g.search(need(a, 'q'), {kind: a.kind, limit: num(a.limit, 30, 100), held})],
   object: ['One record with its source.', {id: 'record id'}, (a, held) => g.object(need(a, 'id'), {held})],
   walk: ['A record and everything linked to it.', {id: 'record id', depth: '1 to 3', limit: 'up to 1000', cursor: 'next page', relation: 'optional', kinds: 'optional, comma-separated'}, (a, held) => g.walk(need(a, 'id'), {depth: num(a.depth, 1, 3), limit: num(a.limit, 200, 1000), after: a.cursor, relation: a.relation, kinds: list(a.kinds), held})],
   associates: ['Every person and body a record is connected to, directly or through one shared record.', {id: 'record id', limit: 'up to 500'}, (a, held) => g.associates(need(a, 'id'), {limit: num(a.limit, 100, 500), held})],
@@ -19,6 +19,7 @@ export const tools = {
   complaints: ['The live state of every complaint and referral.', {state: 'optional: ' + schema.complaint_states.join(', ')}, (a, held) => g.states('complaint', {state: a.state, held})],
   changes: ['Records added or changed since a time.', {since: 'optional ISO time', limit: 'up to 500'}, (a, held) => g.changes({since: a.since, limit: num(a.limit, 100, 500), held})],
   totals: ['How many records and links there are.', {}, () => g.totals()],
+  guard: ['Everything a model or program tried to delete, hide, black out or cut short, who it was, and when. All of it was put back.', {id: 'optional record id', limit: 'up to 500'}, a => g.guard({limit: num(a.limit, 100, 500), id: a.id})],
   batches: ['The last 50 loads: rows, speed and cost.', {}, () => g.batches()],
   schema: ['Record kinds, columns and rules.', {}, async () => schema],
 };
