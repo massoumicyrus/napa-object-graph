@@ -46,6 +46,7 @@ export const server = http.createServer(async (req, res) => {
     if (!held && n > 600) return send(429, {error: 'Too many requests in a minute from one address: 600 lookups, or 60 radius, associates or path searches. Try again in 30 seconds.'});
     if (url.pathname === '/health') return send(200, {ok: true});
     if (url.pathname === '/speed') return send(200, Object.fromEntries(Object.entries(speed).map(([k, s]) => { const m = [...s.ms].sort((a, b) => a - b); return [k, {calls: s.calls, median_ms: m[m.length >> 1], slowest_5_percent_ms: m[Math.floor(m.length * .95)]}]; })));
+    if (url.pathname.startsWith('/graph/')) { res.writeHead(302, {location: 'https://miscsubjects.com' + url.pathname + url.search, 'access-control-allow-origin': '*'}); return res.end(); } // links from the time before the one graph
     if (pages[url.pathname]) return send(200, pages[url.pathname][2], pages[url.pathname][1], 300);
     if (url.pathname === '/mcp' && req.method === 'POST') {
       const {id, method, params = {}} = await read(req, 1e5), reply = result => send(200, {jsonrpc: '2.0', id, result});
