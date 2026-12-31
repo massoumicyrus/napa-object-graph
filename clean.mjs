@@ -37,6 +37,7 @@ export function clean(o, top = true) {
     if (DEFENSE_FIELD.test(k) || FIELD.test(k)) { if (field(n, k, v, o)) delete n[k]; }
     else if (top && !printed && typeof v === 'string' && /^(?:src|locator|evidence)$/.test(k)) n[k] = words(v.replace(/WHAT IS NOT PROVEN — THE FULL NEGATIVE LIST/g, 'open items'));
     else if (top && k === 'quote' && !printed && typeof v === 'string' && DEFENSE.test(v) && ours(o)) { n[k] = v.split(/(?<=[.;|])\s+/).map(x => DEFENSE.test(x) ? '…' : x).join(' ').replace(/(?:…\s*)+/g, '… ').trim(); if (/^[….\s]*$/.test(n[k])) delete n[k]; }
+    else if (top && !printed && k === 'conflicts' && Array.isArray(v)) n[k] = v.map(c => ({...c, ...(c?.value && typeof c.value === 'object' ? {value: clean(c.value, false)} : /^(?:item|finding|claim|fact)$/.test(o.type) && typeof c?.value === 'string' ? {value: words(c.value)} : {})}));
     else if (ASIS.test(k) || printed) continue;
     else if (typeof v === 'string') { let j; if (v[0] === '{') try { j = JSON.parse(v); } catch {} n[k] = j ? JSON.stringify(clean(j, false)) : words(v); if (top && k === 'name' && n[k] !== v && /Still to establish/.test(n[k]) && /^(?:documented|estimated)$/.test(o.evidence)) n.evidence = 'unresolved'; }
     else if (v && typeof v === 'object' && !v.toDate && !v._seconds) n[k] = clean(v, false);
