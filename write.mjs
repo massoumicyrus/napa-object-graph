@@ -38,7 +38,7 @@ export function loader({batch, at, commit, join: may}) {
   const known = new Map(); // id -> {id, kind, name, held, data} or null; ids are resolved through explicit aliases only
   // `full` reads the whole record, for records about to be written; the two ends of a link need only kind and name.
   async function lookup(ids, full) {
-    ids = [...new Set(ids)].filter(i => { const n = known.get(i); return n === undefined || full && n && !n.to && !n.data; });
+    ids = [...new Set(full ? [...ids, ...ids.map(real)] : ids)].filter(i => { const n = known.get(i); return n === undefined || full && n && !n.to && !n.data; });
     const get = async (name, held, list) => (await Promise.all(Array.from({length: Math.ceil(list.length / 300)}, (_, i) => db.getAll(...list.slice(i * 300, i * 300 + 300).map(x => col(name, held).doc(key(x))), ...(full || name === 'aliases' ? [] : [{fieldMask: ['kind', 'name']}]))))).flat();
     const [al, pub, held] = await Promise.all([get('aliases', false, ids), get('nodes', false, ids), get('nodes', true, ids)]);
     const again = [];
@@ -66,7 +66,7 @@ export function loader({batch, at, commit, join: may}) {
     await lookup(pick(x => [...x.edges.flatMap(e => [e.from, e.to]), ...x.aliases.flatMap(a => [a.alias, a.id])]));
     // A company written with another prefix (organization:x, org:x, company:x, llc:x, business:x) is the record that exists.
     const firm = i => (i.match(/^(?:organization|org|company|llc|business):(.+)$/) || [])[1], lost = [...new Set(pick(x => x.edges.flatMap(e => [e.from, e.to])))].filter(i => firm(i) && !find(i)), others = i => ['organization', 'org', 'company', 'llc', 'business'].map(p => p + ':' + firm(i));
-    await lookup(lost.flatMap(others)); for (const i of lost) { const hit = others(i).find(find); if (hit) known.set(i, {to: hit}); }
+    await lookup(lost.flatMap(others)); for (const i of lost) { const hit = others(i).find(find); if (hit) known.set(i, {to: hit}); } await lookup(pick(x => x.nodes.map(n => n.id)), true);
     const keys = [...new Set(pick(x => x.edges.map(e => edgeKey(e.from = real(e.from), e.relation, e.to = real(e.to)))))].filter(k => !known.has('edge:' + k));
     for (const h of [false, true]) for (let i = 0; i < keys.length; i += 3000) (await db.getAll(...keys.slice(i, i + 3000).map(k => col('edges', h).doc(k)))).forEach(d => d.exists && known.set('edge:' + d.id, {ref: d.ref, said: new Set([d.data(), ...(d.get('also') || [])].map(says)), data: d.data()}));
     for (const {row, recs, reject, cells} of rows) {
