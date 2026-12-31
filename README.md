@@ -39,7 +39,7 @@ An AI assistant can use the same questions as tools. Add this address as an MCP 
 - `src` is the document. `locator` is the place in it. `quote` is its own words.
 - `evidence` is one of: documented, estimated, verified_absent, contradicted, unresolved.
 - `conflicts` lists every place where another source gives a different value. Both values are kept.
-- `same_name` lists other records filed under exactly the same name. They are not confirmed to be the same person or body. Records are joined only when a document or an official number proves it.
+- `same_name` lists other records filed under exactly the same name. The same company printed with or without Inc, Co, LLC or The is one company and is joined without a document. Other records are joined when a document, an official number or what the two records print shows they are the same.
 - `joined` lists the records that were joined into this one, each with its proof. `joined_records` shows them as they were. Their old addresses still work.
 - `by` names the worker, usually an AI, that added the record.
 
