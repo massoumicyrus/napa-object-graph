@@ -59,7 +59,7 @@ export async function search(q, {kind, limit = 30, held} = {}) {
   const list = await both(held, async h => { const near = await rarest(w, h); return (await Promise.all([rows(slim(col('nodes', h).where('names', 'array-contains', name).where('kind', 'in', ['person', 'organization'])).limit(60)), rows(slim(col('nodes', h).where('names', 'array-contains', name)).limit(60)), ...near.flatMap(x => [rows(slim(col('nodes', h).where('nw', 'array-contains', x)).limit(300)), rows(slim(col('nodes', h).where('tw', 'array-contains', x)).limit(150))])])).flat(); });
   const score = n => { const a = new Set(n.nw), t = new Set(n.tw); let s = order[n.kind] || 0; for (const x of w) s += a.has(x) ? 10 : t.has(x) ? 3 : -100; if (nameKey(n.name) === name) s += 40; else if (n.names?.includes(name)) s += 25; return s; };
   const top = list.map(n => ({n, s: score(n)})).filter(x => x.s > 0 && (!kind || x.n.kind === kind)).sort((a, b) => b.s - a.s).slice(0, limit);
-  await Promise.all(top.slice(0, 8).map(async x => { x.links = await degree(x.n.id, held); x.s += Math.log2(x.links + 1) * 4; }));
+  await Promise.all(top.filter((x, i) => i < 8 || x.s === top[7].s).map(async x => { x.links = await degree(x.n.id, held); x.s += Math.log2(x.links + 1) * 4; }));
   return {query: q, results: top.sort((a, b) => b.s - a.s).map(({n, links}) => ({...brief(n), ...(links !== undefined && {links}), src: n.src}))};
 }
 // Who a person or body is connected to: one link away, or through one shared record.
