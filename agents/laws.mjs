@@ -10,7 +10,7 @@ const book = db.collection('agent_clock'), root = new URL('..', import.meta.url)
 const tried = (...args) => run(...args).catch(e => e.stdout?.trim() ? e.stdout.trim().split('\n').pop() : `did not run: ${e.stderr?.match(/^\w*Error.*$/m)?.[0] || e.message}`);
 const latest = async () => (await book.where('kind', '==', 'laws').get()).docs.map(d => d.data()).sort((a, b) => a.at < b.at ? 1 : -1)[0];
 export async function lawsPass() {
-  const last = await latest(), at = new Date().toISOString(), since = last?.at || new Date(Date.now() - 3600e3).toISOString(); if (last && Date.now() - Date.parse(last.at) < 3300e3) return 'not yet an hour';
+  const last = await latest(), at = new Date().toISOString(), since = last?.at || new Date(Date.now() - 3600e3).toISOString();
   const file = `/tmp/laws-${Date.now()}.jsonl`, count = await run('laws.mjs', '--since', since, '--out', file), by = {}, out = [];
   for await (const line of createInterface({input: createReadStream(file)})) { const r = JSON.parse(line); for (const [kind, path, , text] of r.hits) { const b = by[`${kind} | ${r.by} | ${r.batch}`] ||= {n: 0, ex: []}; b.n++; if (b.ex.length < 3) b.ex.push(`${r.id} ${path}: ${String(text).replace(/\s+/g, ' ').slice(0, 260)}`); } }
   out.push('BREACHES BY WRITER', ...Object.entries(by).sort((a, b) => b[1].n - a[1].n).map(([k, v]) => `${v.n} ${k}\n   ${v.ex.join('\n   ')}`), '\nROWS REFUSED BY THE LOADER');
