@@ -7,9 +7,11 @@ assert.equal(nameKey('Gregory, Ryan M. (Supervisor)'), 'ryan gregory');
 assert.equal(nameKey('4300 Atlas Peak, LLC'), '4300 atlas peak llc');
 assert.equal(apn('032-160-086-000'), '032-160-086'); assert.equal(apn('12345'), null);
 assert.equal(geohash(57.64911, 10.40744), 'u4pruydqq'); assert.ok(Math.abs(metres(38.3, -122.3, 38.31, -122.3) - 1112) < 3);
-assert.match(rowToRecords('fact', {text: 'x', source: 'y', about: 'z'}, ctx).reject, /quote/);
-assert.match(rowToRecords('fact', {text: 'x', quote: 'x', source: 'y'}, ctx).reject, /about/);
-assert.match(rowToRecords('person', {name: 'A B'}, ctx).reject, /source/);
+// A row goes in whatever it leaves out, and any beginning of a name finds the person.
+for (const [tab, row] of [['person', {name: 'Alfredo R. Pedroza'}], ['fact', {text: 'x'}], ['record', {url: 'https://a.org'}], ['parcel', {name: 'Old barn'}], ['request', {agency: 'Napa'}], ['complaint', {subject: 'x'}], ['event', {title: 'Vote'}], ['letter', {title: 'x'}]]) { const r = rowToRecords(tab, row, ctx); assert.ok(!r.reject && r.nodes[0].name, tab + ' ' + r.reject); }
+for (const w of ['alf', 'alfredo', 'pedro', 'pedroza']) assert.ok(rowToRecords('person', {name: 'Alfredo R. Pedroza'}, ctx).nodes[0].np.includes(w), w);
+// A row that corrects a value replaces it.
+const {fill} = await import('./write.mjs'); assert.equal(fill({id: 'x', kind: 'fact', amount: 5}, {id: 'x', kind: 'fact', amount: 6, corrects: 'yes'}, 'b').amount, 6); assert.equal(fill({id: 'x', kind: 'fact', amount: 5}, {id: 'x', kind: 'fact', amount: 6}, 'b').amount, undefined);
 const f = rowToRecords('fact', {text: 'x', quote: 'q', source: 'y', about: 'parcel:049-250-009', author: 'muse'}, ctx);
 assert.deepEqual(f, rowToRecords('fact', {text: 'x', quote: 'q', source: 'y', about: 'parcel:049-250-009', author: 'muse'}, ctx));
 assert.equal(f.edges[0].to, 'parcel:049-250-009'); assert.equal(f.nodes[0].by, 'muse/s'); assert.equal(f.nodes[0].visibility, 'public'); assert.equal(rowToRecords('fact', {text: 'x', quote: 'q', source: 'y', about: 'z', visibility: 'private'}, ctx).nodes[0].visibility, 'public');

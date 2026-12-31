@@ -3,7 +3,7 @@ import {FieldPath} from '@google-cloud/firestore';
 import {db, col} from './db.mjs';
 import {key, words, nameKey, geohash, metres, schema} from './lib.mjs';
 
-const hideFields = ['nw', 'tw']; // the search index, made from the other fields
+const hideFields = ['nw', 'tw', 'np', 'conflicts', 'earlier', 'corrects']; // the search index and the graph's own notes
 const show = n => { const o = {...n}; for (const f of hideFields) delete o[f]; if (typeof o.props === 'string') try { o.props = JSON.parse(o.props); } catch {} return o; };
 const brief = n => ({id: n.id, kind: n.kind, type: n.type, name: n.name, ...(n.joined_into && n.joined_into !== n.id && {joined_into: n.joined_into}), ...(n.date && {date: n.date}), ...(n.state && {state: n.state}), ...(n.lat !== undefined && {lat: n.lat, lon: n.lon})});
 const sides = held => held ? [true, false] : [false]; // the public record stands last, so it wins over a waiting copy
@@ -53,7 +53,7 @@ export async function sameName(n, held, limit = 100) {
   const found = await both(held, h => rows(col('nodes', h).where('names', 'array-contains-any', n.names.slice(0, 30)).limit(limit)));
   return {note: 'Filed under exactly the same name. Not confirmed to be the same person or body.', records: found.filter(x => x.id !== n.id).map(x => ({...brief(x), text: x.text?.slice(0, 300), src: x.src}))};
 }
-const slim = q => q.select('id', 'kind', 'type', 'name', 'names', 'nw', 'tw', 'date', 'state', 'src', 'joined_into');
+const slim = q => q.select('id', 'kind', 'type', 'name', 'names', 'nw', 'tw', 'date', 'state', 'src', 'joined_into', 'np');
 export async function degree(id, held, kind) { return (await Promise.all([].concat(id).flatMap(i => sides(held).flatMap(h => ['from', 'to'].map(async end => { let q = col('edges', h).where(end, '==', i); if (kind) q = q.where(end === 'from' ? 'tk' : 'fk', '==', kind); return (await q.count().get()).data().count; }))))).reduce((a, b) => a + b, 0); }
 // The two rarest words of a question decide which records are read, so a common word never crowds out the one that matters.
 const rarest = async (w, h) => w.length < 3 ? w : (await Promise.all(w.map(async x => [x, (await Promise.all(['nw', 'tw'].map(f => col('nodes', h).where(f, 'array-contains', x).limit(20000).count().get()))).reduce((a, c) => a + c.data().count, 0)]))).sort((a, b) => a[1] - b[1] || b[0].length - a[0].length).slice(0, 2).map(x => x[0]);
@@ -67,7 +67,8 @@ export async function search(q, {kind, limit = 30, held} = {}) {
   if (kind === 'row') return {query: q, results: await rawRows(w, limit)};
   const name = nameKey(q), order = {person: 6, organization: 6, parcel: 5, request: 4, complaint: 4, event: 3, record: 2, fact: 1};
   const list = await both(held, async h => { const near = await rarest(w, h); return (await Promise.all([rows(slim(col('nodes', h).where('names', 'array-contains', name).where('kind', 'in', ['person', 'organization'])).limit(60)), rows(slim(col('nodes', h).where('names', 'array-contains', name)).limit(60)), ...near.flatMap(x => [rows(slim(col('nodes', h).where('nw', 'array-contains', x)).limit(300)), rows(slim(col('nodes', h).where('tw', 'array-contains', x)).limit(150))])])).flat(); });
-  const score = n => { const a = new Set(n.nw), t = new Set(n.tw); let s = (order[n.kind] || 0) - (n.joined_into && n.joined_into !== n.id ? 20 : 0); for (const x of w) s += a.has(x) ? 10 : t.has(x) ? 3 : -100; if (nameKey(n.name) === name) s += 40; else if (n.names?.includes(name)) s += 25; return s; };
+  const people = kind && !['person', 'organization'].includes(kind) ? [] : await both(held, async h => (await Promise.all(w.map(x => rows(col('nodes', h).where('np', 'array-contains', x.slice(0, 14)).select('id', 'kind', 'type', 'name', 'names', 'nw', 'tw', 'date', 'state', 'src', 'joined_into', 'np').limit(400)).catch(e => { if (e.code !== 9) throw e; return []; /* its index is still being built */ })))).flat()); list.push(...people.filter(p => !list.some(n => n.id === p.id)));
+  const score = n => { const a = new Set(n.nw), t = new Set(n.tw), b = new Set(n.np); let s = (order[n.kind] || 0) - (n.joined_into && n.joined_into !== n.id ? 20 : 0); for (const x of w) s += a.has(x) ? 10 : b.has(x.slice(0, 14)) ? 8 : t.has(x) ? 3 : -100; if (nameKey(n.name) === name) s += 40; else if (n.names?.includes(name)) s += 25; return s; };
   const top = list.map(n => ({n, s: score(n)})).filter(x => x.s > 0 && (!kind || x.n.kind === kind)).sort((a, b) => b.s - a.s).slice(0, limit);
   await Promise.all(top.filter((x, i) => i < 8 || x.s === top[7].s).map(async x => { x.links = await degree(x.n.id, held); x.s += Math.log2(x.links + 1) * 4; }));
   const raw = !kind && top.length < 5 ? await rawRows(w, 10) : [];

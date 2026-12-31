@@ -1,6 +1,6 @@
 // The one write path. The sheet loader and the web API both use it, so every row meets the same rules.
 // Rules: ids are matched exactly or through an explicit alias, never by name. A record already present is only filled in;
-// a differing value is kept in `conflicts`. Links whose two ends do not exist are refused with a reason.
+// a row that says `corrects` replaces the value. A link to a record that is not there yet makes that record.
 // Everything is public. No model, flag or column can hide a record. The one exception is the owner's: a complaint in state "draft" stands in held_nodes until it is filed.
 import {FieldValue} from '@google-cloud/firestore';
 import {db, col} from './db.mjs';
@@ -13,9 +13,9 @@ const unsaid = (rows, old) => (rows || []).map(({row, ...cells}) => ({row, ...le
 // What `n` adds to the record `old`: empty fields are filled, a differing value goes to `conflicts`, a newer state replaces the older one.
 export function fill(old, n, batch) {
   const add = {}, clash = [], newer = ['request', 'complaint'].includes(n.kind) && String(n.as_of || '') > String(old.as_of || '');
-  for (const [k, v] of Object.entries(n)) if (!own.has(k)) { if (old[k] === undefined || newer) { if (!same(old[k], v)) add[k] = v; } else if (!same(old[k], v)) clash.push({field: k, value: v, src: n.src, by: n.by, batch}); }
-  for (const k of ['date', 'locator', 'quote']) if (old[k] === undefined && n[k] !== undefined) add[k] = n[k];
-  if (old.name === old.id && n.name !== n.id) add.name = n.name; // a printed name replaces a bare id
+  for (const [k, v] of Object.entries(n)) if (!own.has(k)) { if (old[k] === undefined || newer) { if (!same(old[k], v)) add[k] = v; } else if (!same(old[k], v) && n.corrects) { if (k !== 'corrects') add[k] = v; } else if (!same(old[k], v)) clash.push({field: k, value: v, src: n.src, by: n.by, batch}); }
+  for (const k of ['date', 'locator', 'quote']) if (n[k] !== undefined && (old[k] === undefined || n.corrects)) add[k] = n[k];
+  if (old.name === old.id && n.name !== n.id || n.corrects && n.name && n.name !== n.id && n.name !== old.name) add.name = n.name; // a printed name replaces a bare id
   const rows = unsaid(n.rows, old); if (rows.length) add.rows = [...[].concat(old.rows ?? []), ...rows];
   const say = ['name', 'src', 'locator', 'quote', 'date', 'evidence'].filter(k => n[k] !== undefined && n[k] !== n.id); // a further source of the same record, with the name it uses
   if (n.main && ![old, ...(old.also || [])].some(x => say.every(k => same(x[k], n[k]) || k === 'name' && (x === old ? false : x[k] === undefined && same(old[k], n[k]))))) add.also = [...(old.also || []), {...Object.fromEntries(say.filter(k => k !== 'name' || n.name !== old.name).map(k => [k, n[k]])), by: n.by, batch}];
@@ -33,6 +33,8 @@ export function takeName(main, twin) {
   const better = made.test(main.name) && !made.test(twin.name); main.names = [...new Set([...(main.names || []), better ? main.name : twin.name])];
   if (better) main.name = twin.name; return better;
 }
+// A record that a link names before its own row has come in
+const coming = id => { const [, p, rest] = id.match(/^([a-z_]+):([^\s:]*[a-z][^\s:]*)$/) || [], k = p && Object.keys(schema.kinds).find(k => k === p || schema.legacy_types[k]?.includes(p)); return k && !/^none\b/.test(rest) && {kind: k, type: p, name: rest.split('-').map(w => w[0]?.toUpperCase() + w.slice(1)).join(' ')}; };
 const draft = n => n.kind === 'complaint' && n.state === 'draft';
 export function loader({batch, at, commit, join: may}) {
   const known = new Map(); // id -> {id, kind, name, held, data} or null; ids are resolved through explicit aliases only
@@ -92,7 +94,7 @@ export function loader({batch, at, commit, join: may}) {
       }
       for (const r of recs) for (const e of r.edges) {
         if (e.from === e.to || e.if_known && !find(e.to)) continue;
-        for (const end of [e.from, e.to]) { const a = !find(end) && (/^parcel:\d{3}-\d{3}-\d{3}$/.test(end) ? {kind: 'parcel', type: 'parcel', apn: apn(end), name: apn(end)} : /^https?:\/\/\S/.test(end) && {kind: 'record', type: 'document', name: end, url: end.replace(/ /g, '%20')}); if (a) { const p = finishNode({id: end, ...a, src: e.src, by: e.by, batch, at}); count.nodes++; put(p, false); dirty.get(end).fresh = true; known.set(end, {id: end, kind: a.kind, name: a.name, held: false, data: p}); } }
+        for (const end of [e.from, e.to]) { const a = !find(end) && (/^parcel:\d{3}-\d{3}-\d{3}$/.test(end) ? {kind: 'parcel', type: 'parcel', apn: apn(end), name: apn(end)} : /^https?:\/\/\S/.test(end) && {kind: 'record', type: 'document', name: end, url: end.replace(/ /g, '%20')} || coming(end)); if (a) { const p = finishNode({id: end, ...a, src: e.src, by: e.by, batch, at}); count.nodes++; put(p, false); dirty.get(end).fresh = true; known.set(end, {id: end, kind: a.kind, name: a.name, held: false, data: p}); } }
         const f = find(e.from), t = find(e.to);
         if (!f || !t) { notes.push('link target not found: ' + (f ? e.to : e.from)); continue; }
         const k = edgeKey(e.from, e.relation, e.to), hidden = f.held || t.held;

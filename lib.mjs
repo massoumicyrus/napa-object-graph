@@ -45,6 +45,8 @@ export const apn = s => { const d = String(s || '').replace(/\D/g, ''); return /
 const iso = s => { const t = String(s || '').trim(); if (/^\d{4}(-\d\d(-\d\d)?)?/.test(t)) return t.slice(0, 10); const m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` : t || undefined; };
 const clean = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== ''));
 
+// Every beginning of a name, from three letters on: "pedro" finds Pedroza.
+export const starts = nw => [...new Set((nw || []).filter(w => /^\p{L}/u.test(w)).flatMap(w => Array.from({length: Math.min(w.length, 14) - 2}, (_, i) => w.slice(0, i + 3))))].slice(0, 400);
 export function finishNode(n) {
   n = clean(n); n.kind ||= kind(n.type); n.type ||= n.kind; n.visibility ||= 'public';
   const full = String((n.name !== n.id && n.name) || n.title || n.subject || n.text || n.id); n.name = full.slice(0, 300);
@@ -54,6 +56,7 @@ export function finishNode(n) {
   if (!n.names.length) delete n.names;
   n.nw = words([n.name, ...(n.names || []), n.id].join(' '), 60);
   const nw = new Set(n.nw);
+  if (n.kind === 'person' || n.kind === 'organization') n.np = starts(words([n.name, ...(n.names || [])].join(' '), 60));
   n.tw = words([n.text, n.quote, n.subject, n.number].filter(Boolean).join(' '), 120).filter(w => !nw.has(w));
   if (Number.isFinite(n.lat) && Number.isFinite(n.lon)) n.geohash = geohash(n.lat, n.lon); else { delete n.lat; delete n.lon; }
   return n;
@@ -85,14 +88,15 @@ export function leftOut(cells, made) {
   return Object.fromEntries(Object.entries(cells).filter(([k, v]) => { const b = bare(v); return b && !DEFENSE_FIELD.test(slug(k).replace(/-/g, '_')) && !whole.has(b) && !(b.length > 7 && all.includes(b)); }).map(([k, v]) => [k.replace(/[.`~*/[\]]+/g, ' ').trim() || 'column', v]));
 }
 
-// One sheet row -> {nodes, edges, aliases, id} or {reject}. Every rejection says what is missing.
+// One sheet row -> {nodes, edges, aliases, id}. A row goes in whatever it leaves out.
 export function rowToRecords(tab, row, ctx = {}) {
-  const spec = schema.tabs[tab]; if (!spec) return {reject: 'unknown record type "' + tab + '"'};
   const r = {}; for (const [k, v] of Object.entries(row)) { const t = typeof v === 'string' ? v.trim() : v; if (t !== '' && t != null) r[k] = t; }
-  for (const c of spec.required) if (r[c] === undefined) return {reject: 'missing ' + c};
-  if (spec.anchor && !spec.anchor.some(c => r[c] !== undefined)) return {reject: 'needs one of: ' + spec.anchor.join(', ')};
+  if (!Object.keys(r).length) return {reject: 'empty row'};
+  if (!schema.tabs[tab]) { r.type ||= tab; tab = 'record'; }
+  if (tab === 'alias' ? !r.alias_id || !r.canonical_id : tab === 'edge' && (!r.from || !r.relation || !r.to)) return {reject: 'does not say which two records'};
+  const called = [r.name, r.title, r.text, r.subject, r.quote, r.address, r.apn, r.number, r.id].find(Boolean) || Object.values(r).join(' '); if (['person', 'organization'].includes(tab)) r.name ||= called; if (['record', 'event'].includes(tab)) r.title ||= called;
   const by = [r.author || ctx.author, r.session || ctx.session].filter(Boolean).join('/') || 'unknown';
-  const stamp = {src: String(r.source), locator: r.locator, quote: r.quote && String(r.quote), date: iso(r.date), evidence: r.evidence || 'documented', by, batch: ctx.batch, sheet_row: ctx.row, at: ctx.at};
+  const stamp = {src: r.source && String(r.source), locator: r.locator, quote: r.quote && String(r.quote), date: iso(r.date), evidence: r.evidence || (r.source ? 'documented' : 'unresolved'), by, batch: ctx.batch, sheet_row: ctx.row, at: ctx.at};
   const law = breach(tab === 'record' ? {...r, text: undefined} : r, by, ctx.direct); if (law) return {reject: law}; // the text of a record is the document's own
   if (tab === 'alias') return {id: r.alias_id, aliases: [{alias: r.alias_id, id: r.canonical_id, basis: r.basis, ...clean(stamp)}], nodes: [], edges: []};
   const edges = [], link = (from, relation, to, extra) => edges.push(clean({from, relation, to, ...stamp, quote: undefined, ...extra}));
@@ -102,13 +106,13 @@ export function rowToRecords(tab, row, ctx = {}) {
   let id = given;
   if (tab === 'person') { id ||= 'person:' + slug(r.name); Object.assign(n, rest); if (organization_id) link(id, 'role_at', organization_id, {note: r.role}); }
   else if (tab === 'organization') { id ||= 'organization:' + slug(r.name); Object.assign(n, rest); }
-  else if (tab === 'parcel') { const a = apn(r.apn || given); if (!a) r.address ||= given && r.name; if (!a && !r.address) return {reject: 'APN is not nine digits: ' + (r.apn || given)}; id ||= 'parcel:' + (a || slug(r.address)); // a property that the source knows by its address only, or by the number of another county, is a record too
-    Object.assign(n, rest, {address: r.address, type: a ? 'parcel' : 'property', apn: a || undefined, apn_printed: a ? undefined : r.apn, name: r.name || (a && r.address ? a + ' · ' + r.address : a || r.address), lat: r.lat === undefined ? undefined : Number(r.lat), lon: r.lon === undefined ? undefined : Number(r.lon)}); }
+  else if (tab === 'parcel') { const a = apn(r.apn || given); if (!a) r.address ||= given && r.name; id ||= 'parcel:' + (a || slug(r.address || r.apn || called)); // a property that the source knows by its address only, or by the number of another county, is a record too
+    Object.assign(n, rest, {address: r.address, type: a ? 'parcel' : 'property', apn: a || undefined, apn_printed: a ? undefined : r.apn, name: r.name || (a && r.address ? a + ' · ' + r.address : a || r.address || r.apn || called), lat: r.lat === undefined ? undefined : Number(r.lat), lon: r.lon === undefined ? undefined : Number(r.lon)}); }
   else if (tab === 'record') { id ||= r.sha256 ? 'doc:' + r.sha256 : r.type === 'permit' && r.agency && r.number ? `permit:${slug(r.agency)}:${r.number}` : 'record:' + sha(source + '|' + r.title + '|' + (r.url || '')).slice(0, 16); Object.assign(n, rest, {name: r.title}); }
-  else if (tab === 'request') { if (!schema.request_states.includes(r.state)) return {reject: 'state must be one of: ' + schema.request_states.join(', ')}; id ||= `request:${slug(r.agency)}:${String(r.number).replace(/^#/, '')}`; Object.assign(n, rest, {sent_date: iso(r.sent_date), due_date: iso(r.due_date), name: `${r.agency} ${r.number}${r.subject ? ' — ' + r.subject : ''}`}); }
-  else if (tab === 'complaint') { if (!schema.complaint_states.includes(r.state)) return {reject: 'state must be one of: ' + schema.complaint_states.join(', ')}; id ||= `complaint:${slug(r.recipient)}:${r.case_number || sha(String(r.subject || source)).slice(0, 12)}`; Object.assign(n, rest, {filed_date: iso(r.filed_date), reply_date: iso(r.reply_date), name: `${r.recipient}${r.case_number ? ' ' + r.case_number : ''}${r.subject ? ' — ' + r.subject : ''}`}); }
-  else if (tab === 'event') { id ||= `event:${slug(r.body || 'napa')}:${iso(date)}:${r.item ? slug(r.item) : sha(r.title).slice(0, 12)}`; Object.assign(n, rest, {name: r.title}); }
-  else if (tab === 'fact') { if (!quote && (r.type || 'fact') === 'fact') return {reject: 'missing quote'}; id ||= 'fact:' + sha(source + (quote || r.text)).slice(0, 16); Object.assign(n, rest); for (const a of splitLinks(about)) link(id, 'about', a.to); }
+  else if (tab === 'request') { r.agency ||= 'Agency not named'; r.number ||= sha(called).slice(0, 12); id ||= `request:${slug(r.agency)}:${String(r.number).replace(/^#/, '')}`; Object.assign(n, rest, {sent_date: iso(r.sent_date), due_date: iso(r.due_date), name: `${r.agency} ${r.number}${r.subject ? ' — ' + r.subject : ''}`}); }
+  else if (tab === 'complaint') { r.recipient ||= 'Recipient not named'; id ||= `complaint:${slug(r.recipient)}:${r.case_number || sha(String(r.subject || source || called)).slice(0, 12)}`; Object.assign(n, rest, {filed_date: iso(r.filed_date), reply_date: iso(r.reply_date), name: `${r.recipient}${r.case_number ? ' ' + r.case_number : ''}${r.subject ? ' — ' + r.subject : ''}`}); }
+  else if (tab === 'event') { id ||= `event:${slug(r.body || 'napa')}:${iso(date) || 'no-date'}:${r.item ? slug(r.item) : sha(r.title).slice(0, 12)}`; Object.assign(n, rest, {name: r.title}); }
+  else if (tab === 'fact') { id ||= 'fact:' + sha((source || '') + (quote || r.text || called)).slice(0, 16); Object.assign(n, rest); for (const a of splitLinks(about)) link(id, 'about', a.to); }
   for (const l of splitLinks(links)) link(id, l.relation, l.to);
   if (tab !== 'parcel') for (const to of printed([n.name, n.text, n.number, quote].filter(Boolean).join(' | '))) if (to !== id && !edges.some(e => e.to === to)) link(id, 'cites', to, {if_known: true});
   for (const [u] of [r.url, source, locator].join(' ').matchAll(/https?:\/\/[^\s"|)>\],;]+/g)) { const to = 'page:' + u.replace(/[\/#.]+$/, ''); if (to !== id && !edges.some(e => e.to === to)) link(id, 'sourced_from', to, {if_known: true}); }
