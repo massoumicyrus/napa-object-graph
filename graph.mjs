@@ -5,7 +5,7 @@ import {key, words, nameKey, geohash, metres, schema} from './lib.mjs';
 
 const hideFields = ['nw', 'tw']; // the search index, made from the other fields
 const show = n => { const o = {...n}; for (const f of hideFields) delete o[f]; if (typeof o.props === 'string') try { o.props = JSON.parse(o.props); } catch {} return o; };
-const brief = n => ({id: n.id, kind: n.kind, type: n.type, name: n.name, ...(n.joined_into && {joined_into: n.joined_into}), ...(n.date && {date: n.date}), ...(n.state && {state: n.state}), ...(n.lat !== undefined && {lat: n.lat, lon: n.lon})});
+const brief = n => ({id: n.id, kind: n.kind, type: n.type, name: n.name, ...(n.joined_into && n.joined_into !== n.id && {joined_into: n.joined_into}), ...(n.date && {date: n.date}), ...(n.state && {state: n.state}), ...(n.lat !== undefined && {lat: n.lat, lon: n.lon})});
 const sides = held => held ? [true, false] : [false]; // the public record stands last, so it wins over a waiting copy
 const both = async (held, f) => { const all = (await Promise.all(sides(held).map(f))).flat(), last = new Map(all.map(x => [x.id, x])); return all.some(x => !x?.id) ? all : [...last.values()]; };
 const rows = async q => (await q.get()).docs.map(d => d.data());
@@ -22,7 +22,7 @@ export async function resolve(id, held) {
   throw new NotFound('No record has the id ' + id);
 }
 // The record and the records joined to it as the same person or body. Each keeps its own page; the links of all of them show on every one.
-const family = async (n, held) => { const m = n.joined_into ? await resolve(n.joined_into, held).catch(() => n) : n; return [...new Set([n.id, m.id, ...(m.joined || []).map(j => j.id)])].slice(0, 40); };
+const family = async (n, held) => { const up = [n]; for (let m = n; m.joined_into && up.length < 7;) { m = await resolve(m.joined_into, held).catch(() => null); if (!m || up.some(x => x.id === m.id)) break; up.push(m); } return [...new Set(up.flatMap(x => [x.id, ...(x.joined || []).map(j => j.id)]))].slice(0, 40); }; // a record joined into one that is itself joined shows the whole chain
 // Links of one record or of a family, both directions. `after` is the cursor from the previous page.
 export async function links(id, {limit = 200, after, relation, kinds, held} = {}) {
   const page = (h, end, i) => { let q = col('edges', h).where(end, '==', i); if (kinds) q = q.where(end === 'from' ? 'tk' : 'fk', 'in', kinds); if (relation) q = q.where('relation', '==', relation); q = q.orderBy(FieldPath.documentId()); if (after) q = q.startAfter(after); return q.limit(limit + 1).get().then(s => s.docs.map(d => ({...d.data(), _k: d.id}))); };
@@ -67,7 +67,7 @@ export async function search(q, {kind, limit = 30, held} = {}) {
   if (kind === 'row') return {query: q, results: await rawRows(w, limit)};
   const name = nameKey(q), order = {person: 6, organization: 6, parcel: 5, request: 4, complaint: 4, event: 3, record: 2, fact: 1};
   const list = await both(held, async h => { const near = await rarest(w, h); return (await Promise.all([rows(slim(col('nodes', h).where('names', 'array-contains', name).where('kind', 'in', ['person', 'organization'])).limit(60)), rows(slim(col('nodes', h).where('names', 'array-contains', name)).limit(60)), ...near.flatMap(x => [rows(slim(col('nodes', h).where('nw', 'array-contains', x)).limit(300)), rows(slim(col('nodes', h).where('tw', 'array-contains', x)).limit(150))])])).flat(); });
-  const score = n => { const a = new Set(n.nw), t = new Set(n.tw); let s = (order[n.kind] || 0) - (n.joined_into ? 20 : 0); for (const x of w) s += a.has(x) ? 10 : t.has(x) ? 3 : -100; if (nameKey(n.name) === name) s += 40; else if (n.names?.includes(name)) s += 25; return s; };
+  const score = n => { const a = new Set(n.nw), t = new Set(n.tw); let s = (order[n.kind] || 0) - (n.joined_into && n.joined_into !== n.id ? 20 : 0); for (const x of w) s += a.has(x) ? 10 : t.has(x) ? 3 : -100; if (nameKey(n.name) === name) s += 40; else if (n.names?.includes(name)) s += 25; return s; };
   const top = list.map(n => ({n, s: score(n)})).filter(x => x.s > 0 && (!kind || x.n.kind === kind)).sort((a, b) => b.s - a.s).slice(0, limit);
   await Promise.all(top.filter((x, i) => i < 8 || x.s === top[7].s).map(async x => { x.links = await degree(x.n.id, held); x.s += Math.log2(x.links + 1) * 4; }));
   const raw = !kind && top.length < 5 ? await rawRows(w, 10) : [];

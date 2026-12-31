@@ -80,8 +80,10 @@ export function loader({batch, at, commit, join: may}) {
         if (Object.keys(add).length) { fresh = true; count.filled++; const m = finishNode({...old.data, ...add, at, batch, batches: [...new Set([...(old.data.batches || [old.data.batch]), batch])].filter(Boolean)}); old.data = m; put(m, old.held); }
       }
       for (const r of recs) for (const a of r.aliases) {
-        const main = find(a.id), k = known.get(a.alias), live = k && (!k.to || k.live);
+        const main = find(a.id); let k = known.get(a.alias);
         if (!main) { notes.push('alias target not found: ' + a.id); continue; }
+        if (k?.to && k.live) { const top = real(a.alias); if (top === main.id) { id ||= a.alias; continue; } a.named = a.alias; a.alias = top; k = known.get(top); } // a record already joined elsewhere is not pointed away from there: its main record is joined instead
+        const live = k && (!k.to || k.live);
         if (main.id === a.alias) { notes.push('alias and record are the same: ' + a.alias); continue; }
         if (live && !may) { notes.push('both are live records, joined only by a load whose proof was checked: ' + a.alias); continue; }
         if (live && (main.held || k.held)) { notes.push('one of the two awaits review: ' + a.alias); continue; }
@@ -120,7 +122,7 @@ export function loader({batch, at, commit, join: may}) {
   async function joinTwins(joins) {
     const ids = [...new Set(joins.flatMap(a => [a.alias, real(a.alias)]))], docs = new Map((await db.getAll(...ids.map(i => col('nodes').doc(key(i))))).filter(d => d.exists).map(d => [d.get('id'), d.data()])), changed = new Set();
     for (const a of joins) { const id = real(a.alias), main = docs.get(id), twin = docs.get(a.alias); if (!main || !twin) continue;
-      takeName(main, twin); Object.assign(main, fill(main, twin, batch), {joined: [...(main.joined || []), ...(twin.joined || []), {id: a.alias, basis: a.basis, src: a.src, by: a.by}].filter((x, n, all) => all.findIndex(y => y.id === x.id) === n)}); twin.joined_into = id;
+      takeName(main, twin); const add = fill(main, twin, batch); delete add.joined_into; Object.assign(main, add, {joined: [...(main.joined || []), ...(twin.joined || []), {id: a.alias, basis: a.basis, src: a.src, by: a.by}].filter((x, n, all) => all.findIndex(y => y.id === x.id) === n)}); twin.joined_into = id;
       const k = edgeKey(a.alias, 'same_as', id); changed.add(main).add(twin); quiet(writer.set(col('aliases').doc(key(a.alias)), {...a, id})); quiet(writer.create(col('edges').doc(k), {id: 'edge:' + k, from: a.alias, relation: 'same_as', to: id, src: a.src, locator: a.locator, quote: a.quote || a.basis, evidence: a.evidence, by: a.by, batch, at, fn: twin.name.slice(0, 160), fk: twin.kind, tn: main.name.slice(0, 160), tk: main.kind})); count.joined = (count.joined || 0) + 1; }
     for (const n of changed) { known.delete(n.id); quiet(writer.set(col('nodes').doc(key(n.id)), finishNode({...n, at}))); } await writer.flush();
   }
