@@ -111,9 +111,9 @@ export async function changes({since, limit = 100, held} = {}) {
   const list = await both(held, h => { let q = col('nodes', h).orderBy('at', 'desc'); if (since) q = q.where('at', '>', since); return rows(q.limit(limit)); });
   return {since: since || null, results: list.sort((a, b) => a.at < b.at ? 1 : -1).slice(0, limit).map(n => ({...brief(n), at: n.at, by: n.by, batch: n.batch, src: n.src}))};
 }
-// Counting every record takes seconds, so the count is kept in one document for all instances and counted again when it is ten minutes old.
-export async function totals() {
-  const kept = db.collection('newsroom').doc('totals'), last = (await kept.get()).data(); if (last && Date.now() - Date.parse(last.counted) < 600e3) return last;
+// Counting every record takes seconds, so the count is kept in one document for all instances and counted again when it is ten minutes old, or at once on fresh=1.
+export async function totals(fresh) {
+  const kept = db.collection('newsroom').doc('totals'), last = !fresh && (await kept.get()).data(); if (last && Date.now() - Date.parse(last.counted) < 600e3) return last;
   const n = async q => (await q.count().get()).data().count, kinds = Object.keys(schema.kinds);
   const [links, awaiting, raw, ...by] = await Promise.all([n(col('edges')), n(col('nodes', true)), n(db.collection('rows')), ...kinds.map(k => n(col('nodes').where('kind', '==', k)))]);
   const now = {records: by.reduce((a, b) => a + b, 0), links, raw_rows: raw, awaiting_review: awaiting, by_kind: Object.fromEntries(kinds.map((k, i) => [k, by[i]])), counted: new Date().toISOString()};

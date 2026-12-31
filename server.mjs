@@ -18,7 +18,7 @@ export const tools = {
   requests: ['The live state of every public records request.', {state: 'optional: ' + schema.request_states.join(', '), agency: 'optional'}, (a, held) => g.states('request', {state: a.state, agency: a.agency, held})],
   complaints: ['The live state of every complaint and referral.', {state: 'optional: ' + schema.complaint_states.join(', ')}, (a, held) => g.states('complaint', {state: a.state, held})],
   changes: ['Records added or changed since a time.', {since: 'optional ISO time', limit: 'up to 500'}, (a, held) => g.changes({since: a.since, limit: num(a.limit, 100, 500), held})],
-  totals: ['How many records and links there are.', {}, () => g.totals()],
+  totals: ['How many records and links there are, counted within the last ten minutes. fresh=1 counts now.', {fresh: 'optional: 1'}, a => g.totals(a.fresh)],
   guard: ['Everything a model or program tried to delete, hide, black out or cut short, who it was, and when. All of it was put back.', {id: 'optional record id', limit: 'up to 500'}, a => g.guard({limit: num(a.limit, 100, 500), id: a.id})],
   batches: ['The last 50 loads: rows, speed and cost.', {}, () => g.batches()],
   newsroom: ['Who is at work in the newsroom, its stories and the latest changes to the code.', {}, () => g.newsroom()],
@@ -29,7 +29,7 @@ const signedIn = req => { const k = req.headers['x-graph-key'] || String(req.hea
 const cache = new Map(), speed = {}, visitors = new Map(); let minute = 0;
 setInterval(() => visitors.clear(), 60e3).unref();
 async function run(name, args, held) {
-  const t = Date.now(), k = !held && name + JSON.stringify(Object.entries(args).sort()), hit = k && cache.get(k);
+  const t = Date.now(), k = !held && !args.fresh && name + JSON.stringify(Object.entries(args).sort()), hit = k && cache.get(k); // fresh=1 is never answered from memory
   if (hit && hit.until > t) return hit.body;
   const body = tools[name][2](args, held).then(x => JSON.stringify({laws: schema.laws, ...x})); if (k) { cache.set(k, {body, until: t + 60e3}); body.catch(() => cache.delete(k)); if (cache.size > 2000) cache.delete(cache.keys().next().value); }
   const s = speed[name] ||= {calls: 0, ms: []}; body.finally(() => { s.calls++; s.ms.push(Date.now() - t); if (s.ms.length > 500) s.ms.shift(); }).catch(() => {});
@@ -64,7 +64,7 @@ export const server = http.createServer(async (req, res) => {
     if (id) args.id = decodeURIComponent(id);
     const tool = name === 'objects' ? 'object' : name;
     if (!tools[tool] || req.method !== 'GET') return send(404, {laws: schema.laws, error: 'Unknown address', addresses: Object.entries(tools).map(([k, [d, p]]) => ({get: '/api/graph/' + k, about: d, query: p}))});
-    return send(200, await run(tool, args, held), 'application/json', 60);
+    return send(200, await run(tool, args, held), 'application/json', args.fresh ? 0 : 60);
   } catch (e) { const status = e.status || (e instanceof g.NotFound ? 404 : e instanceof SyntaxError ? 400 : 500); if (status === 500) console.error(JSON.stringify({severity: 'ERROR', message: e.stack, url: url.pathname})); send(status, {laws: schema.laws, error: status === 500 ? 'The graph could not answer. Try again.' : e.message}); }
 });
 if (process.argv[1] === new URL(import.meta.url).pathname) server.listen(process.env.PORT || 8080);
