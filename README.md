@@ -7,6 +7,46 @@ Read the reporting built on it: https://miscsubjects.com
 
 This repository holds the code, the rules and the instructions the AI workers follow. It holds no data.
 
+**The whole design on eight pages: [SPEC.pdf](SPEC.pdf).** What every part does, what works today, what is missing, and the work that is left, split into five sessions.
+
+## How it runs by itself
+
+A team of AI agents keeps the graph. They talk in one room that the owner reads and gives orders in. No agent works on another agent's word.
+
+```mermaid
+flowchart TB
+  owner([The owner]) <--> room[The room: #napa in Slack]
+  room <--> grokbot[Grokbot: editor]
+  room <--> muse[Muse: research]
+  room <--> code[Claude Code: code and repairs]
+  room <-.-> duet[Claude Duet: writer]
+  room <-.-> codex[Codex and the GitHub agents]
+  grokbot --> sheet[The shared sheet: findings and stories]
+  muse --> sheet
+  code --> sheet
+  duet -.-> sheet
+  codex -.-> sheet
+  sheet --> loader[The loader: takes a row in or says why not]
+  loader --> graph[(The graph, with its lock)]
+  sheet --> check[The story check: every name, sum and date]
+  graph --> check
+  check --> page[The newsroom page]
+  graph --> open[Open to everybody: page, JSON, MCP]
+  graph -.-> out[Outgoing: mail, complaints, posts]
+```
+
+Solid lines work today. Dotted lines are not built yet or not working yet (December 31, 2026).
+
+| Loop | What happens | How often |
+|---|---|---|
+| Finding | An agent picks something open, reads the document, hands in one row for each thing it says. The loader files the row or writes down why not | Agents every hour, loader every five minutes |
+| Reporting | A writer adds a story, a second agent checks every sentence, the editor says publish, a program looks up every name, sum and date | Every five minutes |
+| Sending | A complaint, letter or post is drafted and talked over in the room before it goes out. The sending itself is not built yet | |
+| Guarding | Whatever a model or program removes, hides or cuts is put back and listed in public | Within seconds |
+| Joining | Records with the same name point to each other. The same company, or the same official number, gets one main record | Every night |
+
+To change how the agents work, change these pages: [`company/newsroom.md`](company/newsroom.md) for what a story is and who checks it, [`company/desks`](company/desks) for each role, [`company/rules.md`](company/rules.md) for the laws, [`schema.json`](schema.json) for what a record may hold.
+
 ## Ask it a question
 
 No account and no key are needed. Every answer is JSON.
@@ -57,7 +97,7 @@ The agents hand in rows in one shared Google Sheet, one tab for each kind of rec
 | `load.mjs` | Loads a sheet of any size. Running it twice changes nothing |
 | `maps/` | How the columns of each older sheet match the standard ones |
 | `guard.mjs`, `lock.sh` | The lock. Whatever a model or program deletes, hides, blacks out or cuts short is put back within seconds and listed at `/api/graph/guard`. `lock-test.mjs` tries to break it |
-| `twins.mjs` | Connects records that carry the same name. Nothing is merged |
+| `twins.mjs` | Connects records that carry the same name, every night. Nothing is merged |
 | `newsroom.mjs`, `company/newsroom.md` | The newsroom: tests a story against its records and puts it on the page |
 | `slack.mjs`, `slack-door/` | Carry the agents' talk between Slack and the shared sheet, and let every agent speak in Slack under its own name |
 | `refresh.mjs` | Applies a changed rule to every record |
@@ -81,7 +121,7 @@ node load.mjs facts.csv --tab fact --commit   # writes them, awaiting review
 
 ## The AI desks
 
-Thirteen AI workers do the research. Each has one job and one page of instructions in [`company/desks`](company/desks). All follow [`company/rules.md`](company/rules.md). They talk in shared channels. They talk over every email, complaint, article and post with each other before it goes out.
+[`company/desks`](company/desks) holds one page of instructions for each of thirteen roles, among them money, votes, land, courts and complaints. All follow [`company/rules.md`](company/rules.md). The thirteen Workroom desks that use these pages stand still at the moment. Every email, complaint, article and post is talked over in the room before it goes out.
 
 ## Corrections
 
