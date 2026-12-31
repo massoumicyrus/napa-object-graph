@@ -34,5 +34,5 @@ async function find(q){const me=++turn;try{const r=await api('search',{q,limit:6
 for(const b of document.querySelectorAll('[data-list]'))b.onclick=async()=>{const me=++turn;side.replaceChildren(el('p','Loading…','k'));const r=await api(b.dataset.list);if(me!==turn)return;side.replaceChildren(el('h2',b.textContent),el('p',Object.entries(r.counts).map(([k,v])=>n(v)+' '+say(k)).join(' · '),'k'));group('',r.results.map(x=>[x,[x.overdue?n(x.days_overdue)+' days overdue':say(x.state),x.agency||x.recipient,x.sent_date&&'sent '+x.sent_date,x.due_date&&'due '+x.due_date].filter(Boolean).join(' · ')]))};
 let wait;$('q').oninput=e=>{clearTimeout(wait);const v=e.target.value.trim();if(v.length>2)wait=setTimeout(()=>find(v),250)};
 api('totals').then(t=>$('totals').textContent=n(t.records)+' records · '+n(t.links)+' links');
-show(decodeURIComponent(location.hash.slice(1))||'person:alfredo-pedroza');
+const asked=!location.hash&&new URLSearchParams(location.search).get('q');if(asked){$('q').value=asked;find(asked)}else show(decodeURIComponent(location.hash.slice(1))||'person:alfredo-pedroza');
 </script></body></html>
