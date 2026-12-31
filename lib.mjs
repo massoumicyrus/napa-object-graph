@@ -25,7 +25,7 @@ export function nameKey(s) {
   s = String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/\([^)]*\)/g, ' ').trim();
   const m = s.match(/^([^,]+),\s*([^,]+)$/);
   if (m && !/^(inc|llc|lp|llp|ltd|co|corp|corporation|incorporated|na|jr|sr|ii|iii|iv|md|phd|esq|trustee)\b/i.test(m[2])) s = m[2] + ' ' + m[1];
-  return s.toLowerCase().replace(/['’.]/g, '').split(/[^a-z0-9&]+/).filter((w, i, a) => w && !(a.length > 2 && i > 0 && i < a.length - 1 && w.length === 1)).join(' ').slice(0, 120);
+  return s.toLowerCase().replace(/['’.]/g, '').split(/[^a-z0-9&]+/).filter((w, i, a) => w && !(a.length > 2 && i > 0 && i < a.length - 1 && w.length === 1)).join(' ').slice(0, 120).trim();
 }
 const B32 = '0123456789bcdefghjkmnpqrstuvwxyz';
 export function geohash(lat, lon, len = 9) {
@@ -47,7 +47,8 @@ const clean = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== 
 
 export function finishNode(n) {
   n = clean(n); n.kind ||= kind(n.type); n.type ||= n.kind; n.visibility ||= 'public';
-  n.name = String((n.name !== n.id && n.name) || n.title || n.subject || n.text || n.id).slice(0, 300);
+  const full = String((n.name !== n.id && n.name) || n.title || n.subject || n.text || n.id); n.name = full.slice(0, 300);
+  if (full.length > 300 && !Object.values(n).some(v => typeof v === 'string' && v.includes(full))) n.full_name = full;
   for (const f of ['lat', 'lon', 'acres']) if (typeof n[f] === 'string') n[f] = Number(n[f].replace(/,/g, ''));
   n.names = [...new Set([...(n.names || []), ...(n.kind === 'person' || n.kind === 'organization' ? [n.name] : [])].map(nameKey).filter(Boolean))];
   if (!n.names.length) delete n.names;
@@ -75,6 +76,13 @@ export function breach(r, by, direct) {
   const own = Object.entries(r).filter(([k, v]) => typeof v === 'string' && !['quote', 'source', 'locator', 'url', 'basis'].includes(k)), q = String(r.quote || '').toLowerCase(), hit = (re, v) => { const m = re.exec(v)?.[0]; return m && !q.includes(m.toLowerCase()) && m; };
   for (const [k, v] of [...own, ['quote', String(r.quote || '')]]) { const m = k === 'quote' ? /omitted|withheld|left out/i.test(MASK.exec(v)?.[0]) && MASK.exec(v)[0] : hit(MASK, v); if (m) return `LAW 1: ${k} is masked, send the words the source prints: ${m}`; }
   if (direct) for (const [k, v] of own) { const m = DEFENSE_FIELD.test(k) ? k : ['text', 'note'].includes(k) && hit(DEFENSE, v); if (m) return `LAW 3: ${k} argues for the defense. If a document prints these words, send them in quote. If not, say what the record shows, label it in evidence, and write what is missing as "Still to establish: ...": ${m}`; }
+}
+
+// What a sheet row says that none of the records made from it carries, under the names of its columns. The loader keeps it on the record in `rows`, so a map cannot drop a column unseen.
+const bare = s => String(s ?? '').toLowerCase().replace(/&/g, 'and').replace(/[^\p{L}\p{N}]+/gu, ''), flat = v => Array.isArray(v) ? v.flatMap(flat) : v && typeof v === 'object' ? Object.values(v).flatMap(flat) : [v], own = new Set(['nw', 'tw', 'geohash', 'batch', 'at', 'sheet_row', 'visibility', 'by']);
+export function leftOut(cells, made) {
+  const said = made.flatMap(n => Object.entries(n).filter(([k]) => !own.has(k)).flatMap(([k, v]) => k === 'id' ? [v, ...v.split(':')] : flat(v))).map(bare), whole = new Set(said), all = said.join('|');
+  return Object.fromEntries(Object.entries(cells).filter(([k, v]) => { const b = bare(v); return b && !DEFENSE_FIELD.test(slug(k).replace(/-/g, '_')) && !whole.has(b) && !(b.length > 7 && all.includes(b)); }).map(([k, v]) => [k.replace(/[.`~*/[\]]+/g, ' ').trim() || 'column', v]));
 }
 
 // One sheet row -> {nodes, edges, aliases, id} or {reject}. Every rejection says what is missing.

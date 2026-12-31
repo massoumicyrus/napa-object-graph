@@ -10,7 +10,7 @@ import {createInterface} from 'node:readline';
 import {basename, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {parseArgs} from 'node:util';
-import {csv, finishNode, rowToRecords} from './lib.mjs';
+import {csv, finishNode, leftOut, rowToRecords} from './lib.mjs';
 import {loader} from './write.mjs';
 
 const {values: o, positionals: [file]} = parseArgs({allowPositionals: true, options: {tab: {type: 'string'}, map: {type: 'string'}, commit: {type: 'boolean'}, public: {type: 'boolean'}, join: {type: 'boolean'}, limit: {type: 'string'}, batch: {type: 'string'}, author: {type: 'string'}, session: {type: 'string'}}});
@@ -25,6 +25,13 @@ async function* jsonl(path) { for await (const l of createInterface({input: read
 const out = createWriteStream(file.replace(/\.(csv|jsonl)(\.gz)?$/, '') + '.result.csv'), q = s => /[",\n]/.test(s = String(s ?? '')) ? '"' + s.replace(/"/g, '""') + '"' : s;
 out.write('row,status,graph_id,reason\n');
 const load = loader({batch, at, commit: o.commit, join: o.join}), count = load.count, save = async rows => { for (const r of await load.flush(rows)) out.write([r.row, r.status, r.graph_id, r.reason].map(q).join(',') + '\n'); };
+// The row is about the record it makes that the fewest rows share, or its first link. That one keeps the cells the map left out, so no column is lost.
+const uses = new Map(), used = n => uses.get(n.id) || 0;
+function whole(raw, row, recs) {
+  const nodes = recs.flatMap(r => r.nodes), node = nodes.reduce((a, b) => !a || used(b) < used(a) ? b : a, null), to = node || recs.flatMap(r => r.edges)[0]; if (!to) return; if (node) node.main = true; for (const n of nodes) uses.set(n.id, used(n) + 1);
+  const left = leftOut(cells(raw), recs.flatMap(r => [...r.nodes, ...r.edges, ...r.aliases])); if (Object.keys(left).length) to.rows = [{row: raw.tab ? `${raw.tab.replace(/_+/g, ' ')}, row ${raw.row}` : 'row ' + row, ...left}];
+}
+const cells = raw => !raw.v ? raw : {...raw.h, ...Object.fromEntries(raw.v.map((v, i) => [String.fromCharCode(65 + i), v]).filter(([, v]) => v && !Object.values(raw.h || {}).includes(v)))};
 let page = [];
 for await (const raw of (/\.jsonl(\.gz)?$/.test(file) ? jsonl(file) : csv(read(file)))) {
   const row = ++count.rows + 1; ctx.row = row;
@@ -32,8 +39,8 @@ for await (const raw of (/\.jsonl(\.gz)?$/.test(file) ? jsonl(file) : csv(read(f
   if (raw.nodes) page.push({row, recs: [{nodes: raw.nodes.map(n => finishNode({...n, batch, at})), edges: raw.edges.map(e => ({...e, batch, at})), aliases: raw.aliases.map(a => ({...a, batch, at}))}]});
   else {
     const made = map ? map.default(raw, row) : [[raw.record_type || o.tab, raw]];
-    if (typeof made === 'string') page.push({row, recs: [], reject: made});
-    else { const recs = made.map(([t, r]) => rowToRecords(t, r, ctx)), bad = recs[0]?.reject; page.push({row, recs: bad ? [] : recs.filter(r => !r.reject), reject: recs.length ? bad : 'nothing to load'}); }
+    if (typeof made === 'string') page.push({row, recs: [], reject: made, cells: cells(raw)});
+    else { const recs = made.map(([t, r]) => rowToRecords(t, r, ctx)), bad = recs[0]?.reject, good = bad ? [] : recs.filter(r => !r.reject); whole(raw, row, good); page.push({row, recs: good, reject: recs.length ? bad : 'nothing to load', cells: cells(raw)}); }
   }
   if (page.length >= 4000) { const p = page; page = []; await save(p); if (count.rows % 40000 < 4000) console.error(count.rows, 'rows'); }
   if (o.limit && count.rows >= +o.limit) break;

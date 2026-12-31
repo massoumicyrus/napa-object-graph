@@ -3,7 +3,7 @@ import {FieldPath} from '@google-cloud/firestore';
 import {db, col} from './db.mjs';
 import {key, words, nameKey, geohash, metres, schema} from './lib.mjs';
 
-const hideFields = ['nw', 'tw', 'names'];
+const hideFields = ['nw', 'tw']; // the search index, made from the other fields
 const show = n => { const o = {...n}; for (const f of hideFields) delete o[f]; if (typeof o.props === 'string') try { o.props = JSON.parse(o.props); } catch {} return o; };
 const brief = n => ({id: n.id, kind: n.kind, type: n.type, name: n.name, ...(n.joined_into && {joined_into: n.joined_into}), ...(n.date && {date: n.date}), ...(n.state && {state: n.state}), ...(n.lat !== undefined && {lat: n.lat, lon: n.lon})});
 const sides = held => held ? [true, false] : [false]; // the public record stands last, so it wins over a waiting copy

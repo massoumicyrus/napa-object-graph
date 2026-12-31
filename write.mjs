@@ -4,18 +4,22 @@
 // Everything is public. No model, flag or column can hide a record. The one exception is the owner's: a complaint in state "draft" stands in held_nodes until it is filed.
 import {FieldValue} from '@google-cloud/firestore';
 import {db, col} from './db.mjs';
-import {key, edgeKey, finishNode, rowToRecords, apn, csv, schema} from './lib.mjs';
+import {key, edgeKey, finishNode, leftOut, nameKey, rowToRecords, apn, csv, schema} from './lib.mjs';
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const own = new Set(['src', 'locator', 'quote', 'date', 'evidence', 'by', 'batch', 'sheet_row', 'at', 'visibility', 'nw', 'tw', 'names', 'geohash', 'kind', 'type', 'id', 'conflicts', 'name', 'joined']);
+const own = new Set(['src', 'locator', 'quote', 'date', 'evidence', 'by', 'batch', 'sheet_row', 'at', 'visibility', 'nw', 'tw', 'names', 'geohash', 'kind', 'type', 'id', 'conflicts', 'name', 'joined', 'main', 'also', 'rows']);
 
+const unsaid = (rows, old) => (rows || []).map(({row, ...cells}) => ({row, ...leftOut(cells, [old])})).filter(r => Object.keys(r).length > 1); // the cells of a sheet row that the record does not say yet
 // What `n` adds to the record `old`: empty fields are filled, a differing value goes to `conflicts`, a newer state replaces the older one.
 export function fill(old, n, batch) {
   const add = {}, clash = [], newer = ['request', 'complaint'].includes(n.kind) && String(n.as_of || '') > String(old.as_of || '');
   for (const [k, v] of Object.entries(n)) if (!own.has(k)) { if (old[k] === undefined || newer) { if (!same(old[k], v)) add[k] = v; } else if (!same(old[k], v)) clash.push({field: k, value: v, src: n.src, by: n.by, batch}); }
   for (const k of ['date', 'locator', 'quote']) if (old[k] === undefined && n[k] !== undefined) add[k] = n[k];
   if (old.name === old.id && n.name !== n.id) add.name = n.name; // a printed name replaces a bare id
-  const names = [...new Set([...(old.names || []), ...(n.names || [])])]; if (names.length > (old.names || []).length) add.names = names;
+  const rows = unsaid(n.rows, old); if (rows.length) add.rows = [...[].concat(old.rows ?? []), ...rows];
+  const say = ['name', 'src', 'locator', 'quote', 'date', 'evidence'].filter(k => n[k] !== undefined && n[k] !== n.id); // a further source of the same record, with the name it uses
+  if (n.main && ![old, ...(old.also || [])].some(x => say.every(k => same(x[k], n[k]) || k === 'name' && (x === old ? false : x[k] === undefined && same(old[k], n[k]))))) add.also = [...(old.also || []), {...Object.fromEntries(say.filter(k => k !== 'name' || n.name !== old.name).map(k => [k, n[k]])), by: n.by, batch}];
+  const names = [...new Set([...(old.names || []), ...(n.names || []), ...(n.main && n.name !== n.id && n.name !== (add.name || old.name) ? [nameKey(n.name)] : [])])]; if (names.length > (old.names || []).length) add.names = names;
   const fresher = clash.filter(c => !(old.conflicts || []).some(x => x.field === c.field && same(x.value, c.value)));
   if (fresher.length) add.conflicts = [...(old.conflicts || []), ...fresher];
   if (newer && old.state && add.state) add.states = [...(old.states || []), {state: old.state, as_of: old.as_of || null}];
@@ -54,21 +58,21 @@ export function loader({batch, at, commit, join: may}) {
   const quiet = p => p.catch(() => {}), dirty = new Map();
   const put = (n, held) => dirty.set(n.id, {n, held, fresh: !!dirty.get(n.id)?.fresh});
 
-  const says = e => key([e.src, e.locator, e.quote, e.note].map(x => x || '').join('|')).slice(0, 16);
+  const says = e => key([e.src, e.locator, e.quote, e.note, e.date, e.amount].map(x => x ?? '').join('|')).slice(0, 16);
   async function flush(rows) {
     const results = [], links = [], joins = [], more = [];
     const pick = f => rows.flatMap(r => r.recs.flatMap(f));
     await lookup(pick(x => x.nodes.map(n => n.id)), true);
     await lookup(pick(x => [...x.edges.flatMap(e => [e.from, e.to]), ...x.aliases.flatMap(a => [a.alias, a.id])]));
     const keys = [...new Set(pick(x => x.edges.map(e => edgeKey(e.from = real(e.from), e.relation, e.to = real(e.to)))))].filter(k => !known.has('edge:' + k));
-    for (const h of [false, true]) for (let i = 0; i < keys.length; i += 3000) (await db.getAll(...keys.slice(i, i + 3000).map(k => col('edges', h).doc(k)), {fieldMask: ['src', 'locator', 'quote', 'note', 'also']})).forEach(d => d.exists && known.set('edge:' + d.id, {ref: d.ref, said: new Set([d.data(), ...(d.get('also') || [])].map(says))}));
-    for (const {row, recs, reject} of rows) {
+    for (const h of [false, true]) for (let i = 0; i < keys.length; i += 3000) (await db.getAll(...keys.slice(i, i + 3000).map(k => col('edges', h).doc(k)))).forEach(d => d.exists && known.set('edge:' + d.id, {ref: d.ref, said: new Set([d.data(), ...(d.get('also') || [])].map(says)), data: d.data()}));
+    for (const {row, recs, reject, cells} of rows) {
       const notes = []; let id = '', fresh = false;
       for (const r of recs) for (const n of r.nodes) {
         n.id = real(n.id); id ||= n.id; n.visibility = draft(n) ? 'private' : 'public';
         const old = find(n.id);
         if (!old || old.held && n.visibility !== 'private') { fresh = true; // a public load never opens a record that awaits review; it adds a public one beside it
-          count.nodes++; const held = n.visibility === 'private'; put(n, held); dirty.get(n.id).fresh = true; known.set(n.id, {id: n.id, kind: n.kind, name: n.name, held, data: n}); continue; }
+          count.nodes++; delete n.main; const held = n.visibility === 'private'; put(n, held); dirty.get(n.id).fresh = true; known.set(n.id, {id: n.id, kind: n.kind, name: n.name, held, data: n}); continue; }
         const add = fill(old.data, n, batch);
         if (Object.keys(add).length) { fresh = true; count.filled++; const m = finishNode({...old.data, ...add, at, batch, batches: [...new Set([...(old.data.batches || [old.data.batch]), batch])].filter(Boolean)}); old.data = m; put(m, old.held); }
       }
@@ -87,23 +91,23 @@ export function loader({batch, at, commit, join: may}) {
         const f = find(e.from), t = find(e.to);
         if (!f || !t) { notes.push('link target not found: ' + (f ? e.to : e.from)); continue; }
         const k = edgeKey(e.from, e.relation, e.to), hidden = f.held || t.held;
-        id ||= 'edge:' + k; const there = known.get('edge:' + k), {src, locator, quote, note, by, date} = e;
-        if (there) { // the same link from another place in the sources: its words are added to the link
-          if (!e.if_known && (quote || note) && !there.said.has(says(e))) { there.said.add(says(e)); fresh = true; count.filled++; more.push([there.ref, Object.fromEntries(Object.entries({src, locator, quote, note, by, date, batch}).filter(([, v]) => v))]); }
-          continue; }
-        known.set('edge:' + k, {ref: col('edges', hidden).doc(k), said: new Set([says(e)])});
-        fresh = true; count.edges++; const {visibility: _, if_known, ...body} = e;
-        links.push([col('edges', hidden).doc(k), {id: 'edge:' + k, ...body, fn: f.name?.slice(0, 160), fk: f.kind, tn: t.name?.slice(0, 160), tk: t.kind}]);
+        id ||= 'edge:' + k; const there = known.get('edge:' + k), {from, to, relation, visibility, if_known, sheet_row, at: _, rows: kept, ...said} = e;
+        if (there) { // the same link from another place in the sources: what that place says, its amount and date too, is added to the link
+          const add = {}; if (!if_known && !there.said.has(says(e))) { there.said.add(says(e)); add.also = FieldValue.arrayUnion(said); } const left = unsaid(kept, there.data); if (left.length) { add.rows = FieldValue.arrayUnion(...left); there.data = {...there.data, rows: [...(there.data.rows || []), ...left]}; }
+          if (Object.keys(add).length) { fresh = true; count.filled++; more.push([there.ref, add]); } continue; }
+        known.set('edge:' + k, {ref: col('edges', hidden).doc(k), said: new Set([says(e)]), data: e});
+        fresh = true; count.edges++;
+        links.push([col('edges', hidden).doc(k), {id: 'edge:' + k, from, relation, to, ...said, sheet_row, at, ...(kept && {rows: kept}), fn: f.name?.slice(0, 160), fk: f.kind, tn: t.name?.slice(0, 160), tk: t.kind}]);
       }
       const why = reject || (!id && (notes[0] || 'nothing to load')), status = why ? 'rejected' : 'accepted';
       count[status]++; if (!why && !fresh) count.already++;
       if (why) reasons[why.replace(/[:"].*/s, '')] = (reasons[why.replace(/[:"].*/s, '')] || 0) + 1;
-      results.push({row, status, graph_id: id, reason: why || notes.join(' | ').slice(0, 500)});
+      results.push({row, status, graph_id: id, reason: why || notes.join(' | ').slice(0, 500)}); if (why && cells && commit) quiet(writer.set(db.collection('rows').doc(key(`refused:${batch}:${row}`)), {id: `refused:${batch}:${row}`, kind: 'record', type: 'refused_row', refused: why, batch, at, visibility: 'public', cells})); // a refused row stays in the graph as it is printed
     }
     if (commit) {
       for (const {n, held, fresh} of dirty.values()) quiet(fresh ? writer.create(col('nodes', held).doc(key(n.id)), n) : writer.set(col('nodes', held).doc(key(n.id)), n));
       for (const [ref, e] of links) quiet(writer.create(ref, e));
-      await writer.flush(); for (const [ref, x] of more) quiet(writer.update(ref, {also: FieldValue.arrayUnion(x)})); if (more.length) await writer.flush();
+      await writer.flush(); for (const [ref, add] of more) quiet(writer.update(ref, add)); if (more.length) await writer.flush();
       if (joins.length) await joinTwins(joins);
     }
     dirty.clear(); if (known.size > 1.5e6) known.clear();
