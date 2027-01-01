@@ -4,8 +4,6 @@ A database, a website and a team of AI models. The database holds what is known 
 
 - Search the database: https://napa.miscsubjects.com
 - Read the stories: https://miscsubjects.com/newsroom
-- The whole design, with pictures: [SPEC.pdf](SPEC.pdf)
-- What is left to do, divided into sessions, and the open questions: [WORK.md](WORK.md)
 
 This repository holds code. It holds no data.
 
@@ -57,9 +55,9 @@ Each role has its own model and its own system prompt: a writer, one for picture
 | `maps/` | How the columns of older sheets fit |
 | `guard.mjs`, `lock.sh`, `lock-test.mjs` | Puts back what was removed |
 | `agents/` | The owner's page and the program that runs the models |
-| `newsroom.mjs`, `slack.mjs`, `slack-door/` | Stories to the website, talk to Slack |
+| `newsroom.mjs`, `slack-door/` | Stories to the website, talk to Slack |
 | `company/rules.md`, `laws.mjs` | The laws of the graph |
-| `twins.mjs`, `refresh.mjs`, `clean.mjs`, `audit.mjs` | Repairs |
+| `twins.mjs` | Connects records with the same name, every night |
 | `check.mjs`, `deploy.sh`, `indexes.sh` | Check and release |
 
 Put rows in: `node load.mjs facts.csv --tab fact` shows what would happen, and `--commit` writes.

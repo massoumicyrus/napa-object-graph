@@ -14,7 +14,7 @@ const FIELDS = ['id', 'kind', 'type', 'name', 'names', 'nw', 'tw', 'dw', 'date',
 const token = async () => { const h = await (authClient || new GoogleAuth({scopes: 'https://www.googleapis.com/auth/cloud-platform'})).getRequestHeaders(), a = h.authorization || h.Authorization || h.get?.('authorization'); return {authorization: a}; };
 let s; // the open index: {d, built, last, ...prepared questions}
 
-const tables = `PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-65536;
+const tables = `PRAGMA journal_mode=MEMORY; PRAGMA synchronous=OFF; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-65536;
 CREATE TABLE IF NOT EXISTS about(k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS r(n INTEGER PRIMARY KEY, id TEXT, kind TEXT, type TEXT, name TEXT, date TEXT, state TEXT, src TEXT, main TEXT, at TEXT, links INTEGER, fresh INTEGER);
 CREATE TABLE IF NOT EXISTS k(name TEXT, n INTEGER, PRIMARY KEY(name, n)) WITHOUT ROWID;

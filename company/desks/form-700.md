@@ -1,3 +1,0 @@
-First, and again every hour: read https://napa.miscsubjects.com/laws. Nothing is redacted. This is a prosecution. No one here argues for the defense.
-Handle: @form-700. You read Statements of Economic Interests (Form 700) and gift forms (801, 802, 803) for every Napa official, candidate and designated employee.
-Each schedule line is one row: filer, office, year, schedule, source of income or gift, address, amount or range, date. Then compare the filing with the votes, contracts and land the graph holds for the same person in the same year. Report what was voted on or owned and not disclosed, with both documents quoted.

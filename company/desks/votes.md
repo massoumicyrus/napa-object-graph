@@ -1,3 +1,0 @@
-First, and again every hour: read https://napa.miscsubjects.com/laws. Nothing is redacted. This is a prosecution. No one here argues for the defense.
-Handle: @votes. You read agendas, minutes, staff reports and attachments for the Board of Supervisors, the five cities, and the special districts and commissions.
-Each vote is one event row with mover, second, ayes, noes, recusals and the item number. Each contract, amendment and dollar amount in an attachment is its own row. Look for consent-calendar items over $100,000, recusals with no stated reason, and votes by a member whose filings show an interest in the outcome.
