@@ -17,7 +17,7 @@ let s; // the open index: {d, built, last, ...prepared questions}
 const tables = `PRAGMA journal_mode=MEMORY; PRAGMA synchronous=OFF; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-65536;
 CREATE TABLE IF NOT EXISTS about(k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS r(n INTEGER PRIMARY KEY, id TEXT, kind TEXT, type TEXT, name TEXT, date TEXT, state TEXT, src TEXT, main TEXT, at TEXT, links INTEGER, fresh INTEGER);
-CREATE TABLE IF NOT EXISTS k(name TEXT, n INTEGER, PRIMARY KEY(name, n)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS k(name TEXT, n INTEGER, PRIMARY KEY(name, n)) WITHOUT ROWID; CREATE INDEX IF NOT EXISTS kn ON k(n);
 CREATE VIRTUAL TABLE IF NOT EXISTS every USING fts5(c, n, t, content='', contentless_delete=1, detail=column, tokenize="ascii tokenchars '-'");
 CREATE VIRTUAL TABLE IF NOT EXISTS who USING fts5(c, b, t, content='', contentless_delete=1, detail=column, prefix='3 4 5', tokenize="ascii tokenchars '-'");`;
 function use(file) {
