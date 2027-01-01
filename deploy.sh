@@ -6,7 +6,7 @@ IMG=us-east4-docker.pkg.dev/osxx-485115/object-graph/napa-graph:$(date +%Y%m%d%H
 npm run check
 gcloud builds submit . --project osxx-485115 --tag "$IMG" --gcs-source-staging-dir=gs://$B/builds/napa-graph --quiet >/dev/null
 # The new version first answers under an address of its own. Visitors get it only when every check there has passed.
-gcloud run services update napa-graph $P --image "$IMG" --memory 2Gi --concurrency 40 --no-traffic --tag next
+gcloud run services update napa-graph $P --image "$IMG" --cpu 2 --memory 8Gi --concurrency 40 --no-traffic --tag next
 BASE=https://next---napa-graph-c4sp4phhwq-uk.a.run.app npm run check
 gcloud run services update-traffic napa-graph $P --to-latest
 gcloud run deploy napa-guard $P --image "$IMG" --service-account $SA --no-allow-unauthenticated --command node --args guard.mjs --concurrency 40 --max-instances 10 --cpu 1 --memory 512Mi
