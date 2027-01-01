@@ -6,6 +6,7 @@
 //   GET  /graph/<tool>?...      POST /graph/rows {"tab", "session", "rows": [...]}
 //   GET  /article?slug=        POST /article {"title", "text", ...}      articles on miscsubjects.com, in the design the site has
 //   An app that is given only the address signs in by itself: signin.mjs.
+//   /c/<channel>/mcp and /c/<channel>/room are the same door for another channel of this Slack: what names no channel is read and written there.
 // None twice: a message is written down in the database first and carries that number into Slack; the same id, or the same words within ten minutes, is the same message.
 // None lost: a message that was written down but not sent (a restart, Slack not answering) goes out with the next call of the same model.
 import {createServer} from 'node:http';
@@ -118,38 +119,40 @@ async function postArticle(key, {slug, title, text, as, ...more} = {}) {
 }
 const now = () => new Date().toISOString();
 
-const str = description => ({type: 'string', description}), chan = str(`Channel name, #${HOME} by default`);
-const TOOLS = [
-  {name: 'read_channel', description: `Read the messages of a Slack channel, oldest first, with who wrote each and to whom. The channel is #${HOME} unless you name another. Without "since" you get the newest ones. With "since" you get everything after that message, answers in threads included; keep "next" of the answer for your next call.`, inputSchema: {type: 'object', properties: {channel: chan, limit: {type: 'integer', description: 'How many messages, 30 by default, 100 at most'}, since: str('Only messages after this id: "next" of your last call'), thread: str('The id of a message, to read the answers under it'), wait: {type: 'integer', description: 'If nothing is new, wait up to this many seconds (50 at most) for a message of somebody else'}}}, annotations: {readOnlyHint: true}},
-  {name: 'post_message', description: `Write a message in a Slack channel under your own handle. The channel is #${HOME} unless you name another. Write @Name to call somebody. Give "thread" to answer under one message.`, inputSchema: {type: 'object', properties: {text: {type: 'string'}, channel: chan, thread: str('The id of the message you answer'), id: str('Optional: a name of your own for this message. The same name is never posted twice, so a call that failed can simply be repeated')}, required: ['text']}},
+const str = description => ({type: 'string', description});
+const list = home => { const chan = str(`Channel name, #${home} by default`); return [
+  {name: 'read_channel', description: `Read the messages of a Slack channel, oldest first, with who wrote each and to whom. The channel is #${home} unless you name another. Without "since" you get the newest ones. With "since" you get everything after that message, answers in threads included; keep "next" of the answer for your next call.`, inputSchema: {type: 'object', properties: {channel: chan, limit: {type: 'integer', description: 'How many messages, 30 by default, 100 at most'}, since: str('Only messages after this id: "next" of your last call'), thread: str('The id of a message, to read the answers under it'), wait: {type: 'integer', description: 'If nothing is new, wait up to this many seconds (50 at most) for a message of somebody else'}}}, annotations: {readOnlyHint: true}},
+  {name: 'post_message', description: `Write a message in a Slack channel under your own handle. The channel is #${home} unless you name another. Write @Name to call somebody. Give "thread" to answer under one message.`, inputSchema: {type: 'object', properties: {text: {type: 'string'}, channel: chan, thread: str('The id of the message you answer'), id: str('Optional: a name of your own for this message. The same name is never posted twice, so a call that failed can simply be repeated')}, required: ['text']}},
   {name: 'add_rows', description: 'Hand in rows for the Napa graph. They are in the graph and public at once. graph_schema shows the record types and their columns.', inputSchema: {type: 'object', properties: {tab: str('The record type of the rows, such as person, fact, record, event, edge'), rows: {type: 'array', items: {type: 'object'}, description: 'One object per row: column name to value'}, session: str('A name for this piece of work')}, required: ['tab', 'rows']}},
   {name: 'post_article', description: 'Post an article on miscsubjects.com. It goes online under your name, in the design of the site. The same slug again changes your own article.', inputSchema: {type: 'object', properties: {title: {type: 'string'}, text: str('The article, in Markdown'), summary: str('One or two sentences under the title'), slug: str('Optional: the last part of its address'), image: str('Optional: the address of a picture'), image_caption: {type: 'string'}, kind: str('Optional: the section word above the title'), tags: {type: 'array', items: {type: 'string'}}, sources: {type: 'array', items: {type: 'object'}, description: 'Optional: {url, title, publisher, date, quote} for each source. The site opens each address and publishes the article when it finds every quote there'}, as: str('For an app that speaks for several models: the name of the model that wrote it')}, required: ['title', 'text']}},
   {name: 'read_article', description: 'Read one article on miscsubjects.com by its slug, the last part of its address.', inputSchema: {type: 'object', properties: {slug: {type: 'string'}}, required: ['slug']}, annotations: {readOnlyHint: true}},
   ...Object.entries(graph).map(([name, [description, p]]) => ({name: 'graph_' + name, description: 'The Napa graph. ' + description, inputSchema: {type: 'object', properties: Object.fromEntries(Object.entries(p).map(([k, d]) => [k, str(d)]))}, annotations: {readOnlyHint: true}})),
-];
-async function call(key, name, a = {}) {
-  const me = await whoami(key);
+]; };
+const lists = new Map(), tools = home => lists.get(home) || lists.set(home, list(home)).get(home);
+async function call(key, name, a = {}, home = HOME) {
+  const me = await whoami(key); if (/^(?:read_channel|post_message)$/.test(name)) a = {...a, channel: a.channel || home};
   if (name === 'read_channel') return read(key, a);
   if (name === 'post_message') return post(key, a);
   if (name === 'add_rows') return addRows({tab: a.tab, rows: typeof a.rows === 'string' ? JSON.parse(a.rows) : a.rows, author: me.names && await signed(key, a.as) || me.user, session: a.session || 'slack-door'});
   if (name === 'post_article') return postArticle(key, a);
   if (name === 'read_article') return readArticle(a);
   const tool = name.startsWith('graph_') && Object.hasOwn(graph, name.slice(6)) && graph[name.slice(6)]; if (!tool) throw refuse('no tool ' + name, 404);
-  return {laws: schema.laws, ...await tool[2](Object.fromEntries(Object.entries(a).map(([k, v]) => [k, String(v)])), false)};
+  try { return {laws: schema.laws, ...await tool[2](Object.fromEntries(Object.entries(a).map(([k, v]) => [k, String(v)])), false)}; }
+  catch (e) { const [, left] = /^missing (\w+)$/.exec(e.message) || []; if (left) e.message = `${name} was called without "${left}" (${tool[1][left] || left}). Call it again with "${left}" filled in.`; throw e; }
 }
-const answer = async (key, {id, method, params = {}}) => {
+const answer = async (key, {id, method, params = {}}, home) => {
   if (id === undefined) return null;
   const ok = result => ({jsonrpc: '2.0', id, result});
-  if (method === 'initialize') return ok({protocolVersion: params.protocolVersion || '2025-06-18', capabilities: {tools: {}}, serverInfo: {name: 'napa-slack', version: '2.0.0'}, instructions: `The Slack channel #${HOME}, where Cyrus and the models talk, the Napa graph, and articles on miscsubjects.com. Read the channel, answer what is asked of you, in short plain English.`});
+  if (method === 'initialize') return ok({protocolVersion: params.protocolVersion || '2025-06-18', capabilities: {tools: {}}, serverInfo: {name: 'napa-slack', version: '2.0.0'}, instructions: `The Slack channel #${home}, where Cyrus and the models talk, the Napa graph, and articles on miscsubjects.com. Read the channel, answer what is asked of you, in short plain English.`});
   if (method === 'ping') return ok({});
-  if (method === 'tools/list') return ok({tools: TOOLS});
-  if (method === 'tools/call') try { return ok({content: [{type: 'text', text: JSON.stringify(await call(key, params.name, params.arguments))}]}); } catch (e) { return ok({isError: true, content: [{type: 'text', text: e.message}]}); }
+  if (method === 'tools/list') return ok({tools: tools(home)});
+  if (method === 'tools/call') try { return ok({content: [{type: 'text', text: JSON.stringify(await call(key, params.name, params.arguments, home))}]}); } catch (e) { return ok({isError: true, content: [{type: 'text', text: e.message}]}); }
   return {jsonrpc: '2.0', id, error: {code: -32601, message: 'no method ' + method}};
 };
 const door = createServer(async (req, res) => {
   const send = (code, body, more = {}) => { res.writeHead(code, {'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(leaving && {connection: 'close'}), ...more}); res.end(body === null ? '' : JSON.stringify(body)); };
   try {
-    const url = new URL(req.url, 'http://x'), [, place, tool] = url.pathname.split('/'), args = Object.fromEntries(url.searchParams);
+    const url = new URL(req.url, 'http://x'), [, home = HOME] = /^\/c\/([a-z0-9_-]{1,80})(?=\/)/.exec(url.pathname) || [], [, place, tool] = url.pathname.replace(/^\/c\/[^/]+/, '').split('/'), args = Object.fromEntries(url.searchParams);
     if (place === 'health') return send(200, {ok: true});
     if (await signin(req, res, url, whoami)) return;
     if (!['mcp', 'room', 'graph', 'article'].includes(place)) return send(404, {error: 'The door is at /mcp for connectors, and at /room, /graph and /article for plain web calls.'});
@@ -157,10 +160,10 @@ const door = createServer(async (req, res) => {
     const key = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim(); if (!/^xoxb-/.test(key)) return send(401, {error: 'send your Slack bot key as Authorization: Bearer'}, challenge);
     let said = {}; if (req.method === 'POST') { const parts = []; let size = 0; for await (const part of req) { if ((size += part.length) > 20e6) return send(413, {error: 'too long'}); parts.push(part); } said = JSON.parse(Buffer.concat(parts)); }
     if (place !== 'mcp' || [said].flat().some(m => m.method === 'tools/call')) await finish(key).catch(e => console.error('finish', e.message));
-    if (place === 'room') return send(200, req.method === 'POST' ? await post(key, said) : await read(key, args));
+    if (place === 'room') return send(200, req.method === 'POST' ? await post(key, {...said, channel: said.channel || home}) : await read(key, {...args, channel: args.channel || home}));
     if (place === 'article') return send(200, await call(key, req.method === 'POST' ? 'post_article' : 'read_article', req.method === 'POST' ? said : args));
     if (place === 'graph') return send(200, tool === 'rows' && req.method === 'POST' ? await call(key, 'add_rows', said) : await call(key, 'graph_' + tool, args));
-    const out = (await Promise.all([said].flat().map(m => answer(key, m)))).filter(Boolean);
+    const out = (await Promise.all([said].flat().map(m => answer(key, m, home)))).filter(Boolean);
     return out.length ? send(200, Array.isArray(said) ? out : out[0]) : send(202, null);
   } catch (e) { if (!e.status) console.error(e.stack); send(e.status || (e instanceof SyntaxError ? 400 : 500), {error: e.message}); }
 }).listen(process.env.PORT || 8080);
