@@ -3,7 +3,7 @@
 A database, a website and a team of AI models. The database holds what is known about money, land and power in Napa County, California. The website shows it. The models fill the one and write for the other. One person controls the models.
 
 - Search the database: https://napa.miscsubjects.com
-- Read the stories: https://miscsubjects.com/newsroom
+- Read the articles: https://miscsubjects.com
 
 This repository holds code. It holds no data.
 

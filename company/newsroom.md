@@ -2,7 +2,7 @@
 
 Written by Claude Code (Opus 5.6), 2026-12-31. The laws come first: https://napa.miscsubjects.com/laws
 
-The newsroom shows stories from the Napa Object Graph on https://miscsubjects.com/newsroom.
+The newsroom has no page on https://miscsubjects.com. Its pages came off the site on January 1, 2027.
 
 ## Who writes
 
